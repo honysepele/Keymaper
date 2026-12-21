@@ -214,20 +214,21 @@ class KeyMapperService : AccessibilityService() {
         return keyboard || gamepad
     }
 
-    override fun onKeyEvent(e: KeyEvent): Boolean {
+    private fun processKeyEvent(e: KeyEvent): Boolean {
         val binding = Bus.bindListener
         if (binding != null) {
-            // During mapping, accept only real hardware keyboard/gamepad events.
-            // Ignore Android soft-keyboard and other virtual input devices.
+            // Mapping requires a press from a physical keyboard or gamepad.
+            // Soft keyboard and virtual devices must never complete a mapping.
             if (!isPhysicalButtonDevice(e)) return true
             if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) {
                 binding(e.keyCode)
             }
             return true
         }
-        val d = e.action == KeyEvent.ACTION_DOWN
-        return handle(e.keyCode, d)
+        return handle(e.keyCode, e.action == KeyEvent.ACTION_DOWN)
     }
+
+    override fun onKeyEvent(e: KeyEvent): Boolean = processKeyEvent(e)
 
     private fun handle(code: Int, isDown: Boolean): Boolean {
         syncState()
@@ -392,7 +393,7 @@ class KeyMapperService : AccessibilityService() {
         return hit
     }
 
-    fun feedKey(code: Int, isDown: Boolean): Boolean = handle(code, isDown)
+    fun feedKey(event: KeyEvent): Boolean = processKeyEvent(event)
 
     fun feedMotion(e: MotionEvent) {
         syncState()
