@@ -45,6 +45,12 @@ class KeyMapperService : AccessibilityService() {
     private var stickLastX = Float.NaN
     private var stickLastY = Float.NaN
     private var lookJob: Runnable? = null
+    private var lookStroke: GestureDescription.StrokeDescription? = null
+    private var lookDispatching = false
+    private var lookStopRequested = false
+    private var lookGeneration = 0
+    private var lookLastX = Float.NaN
+    private var lookLastY = Float.NaN
     private var cursorJob: Runnable? = null
     private var padOn = false
     private var cx = Float.NaN
@@ -93,6 +99,12 @@ class KeyMapperService : AccessibilityService() {
         stickStopRequested = false
         stickLastX = Float.NaN
         stickLastY = Float.NaN
+        lookGeneration++
+        lookStroke = null
+        lookDispatching = false
+        lookStopRequested = false
+        lookLastX = Float.NaN
+        lookLastY = Float.NaN
         lookJob?.let { h.removeCallbacks(it) }
         cursorJob?.let { h.removeCallbacks(it) }
         lookJob = null
@@ -383,28 +395,114 @@ class KeyMapperService : AccessibilityService() {
         )
     }
 
+    // Keep the camera finger pressed and move it continuously with the right stick.
     private fun updateLook() {
         if (rx == 0f && ry == 0f) {
-            lookJob?.let { h.removeCallbacks(it) }
-            lookJob = null
+            lookStopRequested = true
+            if (!lookDispatching) finishLookGesture()
             return
         }
-        if (lookJob != null) return
-        val r = object : Runnable {
-            override fun run() {
-                val m = Bus.mappings.firstOrNull { it.type == MapType.LOOK }
-                if ((rx == 0f && ry == 0f) || m == null) {
-                    lookJob = null
-                    return
-                }
-                val (w, hh) = screen()
-                val rad = m.radius * min(w, hh)
-                swipe(m.x * w, m.y * hh, m.x * w + rx * rad, m.y * hh + ry * rad, 60)
-                h.postDelayed(this, 70)
-            }
+        lookStopRequested = false
+        if (!lookDispatching) dispatchLookSegment(lookGeneration)
+    }
+
+    private fun dispatchLookSegment(generation: Int) {
+        if (generation != lookGeneration || lookDispatching || lookStopRequested) return
+        val m = Bus.mappings.firstOrNull { it.type == MapType.LOOK } ?: return
+        val (w, hh) = screen()
+        val centerX = m.x * w
+        val centerY = m.y * hh
+        val radius = m.radius * min(w, hh)
+        val targetX = (centerX + rx * radius).coerceIn(0f, w - 1f)
+        val targetY = (centerY + ry * radius).coerceIn(0f, hh - 1f)
+        val path = Path().apply {
+            moveTo(if (lookLastX.isNaN()) centerX else lookLastX,
+                   if (lookLastY.isNaN()) centerY else lookLastY)
+            lineTo(targetX, targetY)
         }
-        lookJob = r
-        h.post(r)
+        val stroke = runCatching {
+            val previous = lookStroke
+            if (previous == null) GestureDescription.StrokeDescription(path, 0, 70, true)
+            else previous.continueStroke(path, 0, 70, true)
+        }.getOrElse {
+            lookStroke = null
+            lookLastX = Float.NaN
+            lookLastY = Float.NaN
+            GestureDescription.StrokeDescription(path, 0, 70, true)
+        }
+        lookStroke = stroke
+        lookDispatching = true
+        val accepted = dispatchGesture(
+            GestureDescription.Builder().addStroke(stroke).build(),
+            object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    lookDispatching = false
+                    lookLastX = targetX
+                    lookLastY = targetY
+                    if (generation != lookGeneration) return
+                    if (lookStopRequested || (rx == 0f && ry == 0f)) finishLookGesture()
+                    else dispatchLookSegment(generation)
+                }
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    lookDispatching = false
+                    lookStroke = null
+                    lookLastX = Float.NaN
+                    lookLastY = Float.NaN
+                    if (generation == lookGeneration && !lookStopRequested && (rx != 0f || ry != 0f)) {
+                        h.postDelayed({ dispatchLookSegment(generation) }, 50)
+                    }
+                }
+            }, h
+        )
+        if (!accepted) {
+            lookDispatching = false
+            lookStroke = null
+            h.postDelayed({ dispatchLookSegment(generation) }, 50)
+        }
+    }
+
+    private fun finishLookGesture() {
+        if (lookDispatching) return
+        val previous = lookStroke
+        if (previous == null || lookLastX.isNaN() || lookLastY.isNaN()) {
+            lookStroke = null
+            lookLastX = Float.NaN
+            lookLastY = Float.NaN
+            lookStopRequested = false
+            return
+        }
+        val x = lookLastX
+        val y = lookLastY
+        val path = Path().apply { moveTo(x, y); lineTo(x, y) }
+        val finalStroke = runCatching { previous.continueStroke(path, 0, 40, false) }.getOrNull()
+        if (finalStroke == null) {
+            lookStroke = null
+            lookLastX = Float.NaN
+            lookLastY = Float.NaN
+            lookStopRequested = false
+            return
+        }
+        lookDispatching = true
+        dispatchGesture(
+            GestureDescription.Builder().addStroke(finalStroke).build(),
+            object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    lookDispatching = false
+                    lookStroke = null
+                    lookLastX = Float.NaN
+                    lookLastY = Float.NaN
+                    lookStopRequested = false
+                    if (rx != 0f || ry != 0f) dispatchLookSegment(lookGeneration)
+                }
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    lookDispatching = false
+                    lookStroke = null
+                    lookLastX = Float.NaN
+                    lookLastY = Float.NaN
+                    lookStopRequested = false
+                }
+            }, h
+        )
     }
 
     override fun onMotionEvent(event: MotionEvent) {
