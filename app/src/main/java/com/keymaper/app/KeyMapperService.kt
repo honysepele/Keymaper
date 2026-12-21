@@ -1,0 +1,370 @@
+package com.keymaper.app
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.DisplayMetrics
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.min
+
+object Bus {
+    @Volatile var playing = false
+    @Volatile var active = false
+    @Volatile var mappings: List<Mapping> = emptyList()
+    @Volatile var bindListener: ((Int) -> Unit)? = null
+    @Volatile var service: KeyMapperService? = null
+    @Volatile var cursorUi: ((Int, Float, Float, Boolean) -> Unit)? = null
+    @Volatile var refresh: (() -> Unit)? = null
+}
+
+class KeyMapperService : AccessibilityService() {
+    private val h = Handler(Looper.getMainLooper())
+    private val down = HashSet<Int>()
+    private val holds = HashMap<Int, Runnable>()
+    private var buttons = 0
+    private var ax = 0f
+    private var ay = 0f
+    private var rx = 0f
+    private var ry = 0f
+    private var hx = 0f
+    private var hy = 0f
+    private var stickJob: Runnable? = null
+    private var lookJob: Runnable? = null
+    private var cursorJob: Runnable? = null
+    private var padOn = false
+    private var cx = Float.NaN
+    private var cy = 0f
+    private var mouseX = Float.NaN
+    private var mouseY = 0f
+    private var lookDx = 0f
+    private var lookDy = 0f
+    private var lastLook = 0L
+
+    private val dpadKeys = setOf(
+        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT
+    )
+    private val stickKeys = dpadKeys + setOf(
+        KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_D
+    )
+
+    override fun onServiceConnected() {
+        Bus.service = this
+        if (Build.VERSION.SDK_INT >= 34) {
+            runCatching {
+                val info = serviceInfo
+                info.motionEventSources = InputDevice.SOURCE_MOUSE or InputDevice.SOURCE_JOYSTICK
+                serviceInfo = info
+            }
+        }
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+
+    override fun onInterrupt() {}
+
+    override fun onUnbind(intent: android.content.Intent?): Boolean {
+        stopAll()
+        Bus.service = null
+        return super.onUnbind(intent)
+    }
+
+    private fun stopAll() {
+        holds.values.forEach { h.removeCallbacks(it) }
+        holds.clear()
+        stickJob?.let { h.removeCallbacks(it) }
+        lookJob?.let { h.removeCallbacks(it) }
+        cursorJob?.let { h.removeCallbacks(it) }
+        stickJob = null
+        lookJob = null
+        cursorJob = null
+        if (padOn) Bus.cursorUi?.invoke(1, cx, cy, false)
+        padOn = false
+        down.clear()
+    }
+
+    private fun screen(): Pair<Int, Int> {
+        val m = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(m)
+        return m.widthPixels to m.heightPixels
+    }
+
+    private fun swipe(x1: Float, y1: Float, x2: Float, y2: Float, dur: Long) {
+        val p = Path().apply {
+            moveTo(x1, y1)
+            if (x1 != x2 || y1 != y2) lineTo(x2, y2)
+        }
+        val g = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(p, 0, dur))
+            .build()
+        dispatchGesture(g, null, null)
+    }
+
+    private fun tap(m: Mapping) {
+        val (w, hh) = screen()
+        swipe(m.x * w, m.y * hh, m.x * w, m.y * hh, 30)
+    }
+
+    private fun syncState() {
+        if (padOn && !Bus.playing) setCursor(false)
+    }
+
+    private fun setCursor(on: Boolean) {
+        padOn = on
+        down.removeAll(dpadKeys)
+        if (on) {
+            val (w, hh) = screen()
+            if (cx.isNaN()) {
+                cx = w / 2f
+                cy = hh / 2f
+            }
+            if (cursorJob == null) {
+                val r = object : Runnable {
+                    override fun run() {
+                        if (!padOn) {
+                            cursorJob = null
+                            return
+                        }
+                        val (vx, vy) = cursorVec()
+                        if (vx != 0f || vy != 0f) {
+                            val (sw, sh) = screen()
+                            val sp = Store.cursorSpeed(this@KeyMapperService) * resources.displayMetrics.density
+                            cx = (cx + vx * sp).coerceIn(0f, sw - 1f)
+                            cy = (cy + vy * sp).coerceIn(0f, sh - 1f)
+                            Bus.cursorUi?.invoke(1, cx, cy, true)
+                        }
+                        h.postDelayed(this, 16)
+                    }
+                }
+                cursorJob = r
+                h.post(r)
+            }
+            Bus.cursorUi?.invoke(1, cx, cy, true)
+        } else {
+            cursorJob?.let { h.removeCallbacks(it) }
+            cursorJob = null
+            Bus.cursorUi?.invoke(1, if (cx.isNaN()) 0f else cx, cy, false)
+        }
+        updateStick()
+    }
+
+    private fun curve(v: Float): Float = (v * abs(v)).coerceIn(-1f, 1f)
+
+    private fun cursorVec(): Pair<Float, Float> {
+        var x = curve(ax + hx)
+        var y = curve(ay + hy)
+        if (KeyEvent.KEYCODE_DPAD_LEFT in down) x -= 1f
+        if (KeyEvent.KEYCODE_DPAD_RIGHT in down) x += 1f
+        if (KeyEvent.KEYCODE_DPAD_UP in down) y -= 1f
+        if (KeyEvent.KEYCODE_DPAD_DOWN in down) y += 1f
+        val l = hypot(x, y)
+        if (l > 1f) {
+            x /= l
+            y /= l
+        }
+        return x to y
+    }
+
+    override fun onKeyEvent(e: KeyEvent): Boolean {
+        val d = e.action == KeyEvent.ACTION_DOWN
+        if (d && e.repeatCount > 0 && Bus.bindListener != null) return true
+        return handle(e.keyCode, d)
+    }
+
+    private fun handle(code: Int, isDown: Boolean): Boolean {
+        syncState()
+        val bl = Bus.bindListener
+        if (bl != null) {
+            if (isDown) bl(code)
+            return true
+        }
+        if (!Bus.playing) return false
+        val list = Bus.mappings
+        if (list.any { it.key == code && it.type == MapType.CURSOR_TOGGLE }) {
+            if (isDown) {
+                if (down.add(code)) setCursor(!padOn)
+            } else down.remove(code)
+            return true
+        }
+        if (padOn && list.any { it.key == code && it.type == MapType.CURSOR_CLICK }) {
+            if (isDown) {
+                if (down.add(code)) swipe(cx, cy, cx, cy, 30)
+            } else down.remove(code)
+            return true
+        }
+        if (padOn && code in dpadKeys) {
+            if (isDown) down.add(code) else down.remove(code)
+            return true
+        }
+        val hits = list.filter { it.key == code && (it.type == MapType.TAP || it.type == MapType.HOLD) }
+        val stick = code in stickKeys && list.any { it.type == MapType.STICK }
+        if (hits.isEmpty() && !stick) return false
+        if (isDown) {
+            if (down.add(code)) {
+                hits.forEach { press(it) }
+                if (stick) updateStick()
+            }
+        } else {
+            down.remove(code)
+            hits.forEach { release(it) }
+            if (stick) updateStick()
+        }
+        return true
+    }
+
+    private fun press(m: Mapping) {
+        tap(m)
+        if (m.type == MapType.HOLD) {
+            holds.remove(m.key)?.let { h.removeCallbacks(it) }
+            val r = object : Runnable {
+                override fun run() {
+                    tap(m)
+                    h.postDelayed(this, 70)
+                }
+            }
+            holds[m.key] = r
+            h.postDelayed(r, 70)
+        }
+    }
+
+    private fun release(m: Mapping) {
+        holds.remove(m.key)?.let { h.removeCallbacks(it) }
+    }
+
+    private fun stickVec(): Pair<Float, Float> {
+        var x = if (padOn) 0f else ax
+        var y = if (padOn) 0f else ay
+        if (KeyEvent.KEYCODE_A in down || (!padOn && KeyEvent.KEYCODE_DPAD_LEFT in down)) x -= 1f
+        if (KeyEvent.KEYCODE_D in down || (!padOn && KeyEvent.KEYCODE_DPAD_RIGHT in down)) x += 1f
+        if (KeyEvent.KEYCODE_W in down || (!padOn && KeyEvent.KEYCODE_DPAD_UP in down)) y -= 1f
+        if (KeyEvent.KEYCODE_S in down || (!padOn && KeyEvent.KEYCODE_DPAD_DOWN in down)) y += 1f
+        val l = hypot(x, y)
+        if (l > 1f) {
+            x /= l
+            y /= l
+        }
+        return x to y
+    }
+
+    private fun updateStick() {
+        val v = stickVec()
+        if (v.first == 0f && v.second == 0f) {
+            stickJob?.let { h.removeCallbacks(it) }
+            stickJob = null
+            return
+        }
+        if (stickJob != null) return
+        val r = object : Runnable {
+            override fun run() {
+                val (vx, vy) = stickVec()
+                val m = Bus.mappings.firstOrNull { it.type == MapType.STICK }
+                if ((vx == 0f && vy == 0f) || m == null) {
+                    stickJob = null
+                    return
+                }
+                val (w, hh) = screen()
+                val rad = m.radius * min(w, hh)
+                swipe(m.x * w, m.y * hh, m.x * w + vx * rad, m.y * hh + vy * rad, 60)
+                h.postDelayed(this, 70)
+            }
+        }
+        stickJob = r
+        h.post(r)
+    }
+
+    private fun updateLook() {
+        if (rx == 0f && ry == 0f) {
+            lookJob?.let { h.removeCallbacks(it) }
+            lookJob = null
+            return
+        }
+        if (lookJob != null) return
+        val r = object : Runnable {
+            override fun run() {
+                val m = Bus.mappings.firstOrNull { it.type == MapType.LOOK }
+                if ((rx == 0f && ry == 0f) || m == null) {
+                    lookJob = null
+                    return
+                }
+                val (w, hh) = screen()
+                val rad = m.radius * min(w, hh)
+                swipe(m.x * w, m.y * hh, m.x * w + rx * rad, m.y * hh + ry * rad, 60)
+                h.postDelayed(this, 70)
+            }
+        }
+        lookJob = r
+        h.post(r)
+    }
+
+    override fun onMotionEvent(event: MotionEvent) {
+        syncState()
+        if (!Bus.active) return
+        if (event.isFromSource(InputDevice.SOURCE_MOUSE)) mouse(event)
+        else if (event.isFromSource(InputDevice.SOURCE_JOYSTICK)) joy(event)
+    }
+
+    private fun dz(v: Float) = if (abs(v) < 0.2f) 0f else v
+
+    private fun joy(e: MotionEvent) {
+        ax = dz(e.getAxisValue(MotionEvent.AXIS_X))
+        ay = dz(e.getAxisValue(MotionEvent.AXIS_Y))
+        rx = dz(e.getAxisValue(MotionEvent.AXIS_Z))
+        ry = dz(e.getAxisValue(MotionEvent.AXIS_RZ))
+        hx = e.getAxisValue(MotionEvent.AXIS_HAT_X)
+        hy = e.getAxisValue(MotionEvent.AXIS_HAT_Y)
+        if (Bus.mappings.any { it.type == MapType.STICK }) updateStick()
+        updateLook()
+    }
+
+    private fun mouse(e: MotionEvent) {
+        Bus.cursorUi?.invoke(0, e.rawX, e.rawY, true)
+        val now = e.buttonState
+        val ch = now xor buttons
+        buttons = now
+        val pairs = listOf(
+            MotionEvent.BUTTON_PRIMARY to MOUSE_LEFT,
+            MotionEvent.BUTTON_SECONDARY to MOUSE_RIGHT,
+            MotionEvent.BUTTON_TERTIARY to MOUSE_MIDDLE
+        )
+        for ((bit, code) in pairs) {
+            if ((ch and bit) != 0) handle(code, (now and bit) != 0)
+        }
+        if (!Bus.playing || Bus.bindListener != null) return
+        val m = Bus.mappings.firstOrNull { it.type == MapType.LOOK } ?: return
+        val a = e.actionMasked
+        if (a != MotionEvent.ACTION_HOVER_MOVE && a != MotionEvent.ACTION_MOVE) return
+        if (!mouseX.isNaN()) {
+            lookDx += e.x - mouseX
+            lookDy += e.y - mouseY
+        }
+        mouseX = e.x
+        mouseY = e.y
+        val t = SystemClock.uptimeMillis()
+        if (t - lastLook > 50 && (lookDx != 0f || lookDy != 0f)) {
+            val (w, hh) = screen()
+            val cxl = m.x * w
+            val cyl = m.y * hh
+            val k = 2.5f
+            swipe(
+                cxl, cyl,
+                (cxl + lookDx * k).coerceIn(0f, w.toFloat()),
+                (cyl + lookDy * k).coerceIn(0f, hh.toFloat()),
+                40
+            )
+            lookDx = 0f
+            lookDy = 0f
+            lastLook = t
+        }
+    }
+}

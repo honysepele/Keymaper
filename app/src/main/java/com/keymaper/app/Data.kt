@@ -1,0 +1,105 @@
+package com.keymaper.app
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.view.KeyEvent
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+const val MOUSE_LEFT = -1001
+const val MOUSE_RIGHT = -1002
+const val MOUSE_MIDDLE = -1003
+
+enum class MapType { TAP, HOLD, STICK, LOOK, CURSOR_TOGGLE, CURSOR_CLICK }
+
+data class Mapping(
+    val id: String,
+    val type: MapType,
+    val key: Int,
+    val x: Float,
+    val y: Float,
+    val radius: Float = 0.12f,
+    val name: String = ""
+)
+
+data class Game(val pkg: String, val name: String)
+
+fun keyLabel(code: Int): String = when (code) {
+    MOUSE_LEFT -> "M1"
+    MOUSE_RIGHT -> "M2"
+    MOUSE_MIDDLE -> "M3"
+    else -> KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_").removePrefix("BUTTON_").take(6)
+}
+
+object Store {
+    private fun p(c: Context): SharedPreferences =
+        c.applicationContext.getSharedPreferences("keymaper", Context.MODE_PRIVATE)
+
+    fun games(c: Context): List<Game> {
+        val a = JSONArray(p(c).getString("games", "[]"))
+        return (0 until a.length()).map {
+            val o = a.getJSONObject(it)
+            Game(o.getString("pkg"), o.getString("name"))
+        }
+    }
+
+    fun saveGames(c: Context, list: List<Game>) {
+        val a = JSONArray()
+        list.forEach { a.put(JSONObject().put("pkg", it.pkg).put("name", it.name)) }
+        p(c).edit().putString("games", a.toString()).apply()
+    }
+
+    private fun mk(pkg: String, land: Boolean) = "map_${pkg}_${if (land) "l" else "p"}"
+
+    fun mappings(c: Context, pkg: String, land: Boolean): List<Mapping> {
+        val a = JSONArray(p(c).getString(mk(pkg, land), "[]"))
+        return (0 until a.length()).map {
+            val o = a.getJSONObject(it)
+            Mapping(
+                o.getString("id"),
+                MapType.valueOf(o.getString("t")),
+                o.getInt("k"),
+                o.getDouble("x").toFloat(),
+                o.getDouble("y").toFloat(),
+                o.optDouble("r", 0.12).toFloat(),
+                o.optString("n", "")
+            )
+        }
+    }
+
+    fun saveMappings(c: Context, pkg: String, land: Boolean, list: List<Mapping>) {
+        val a = JSONArray()
+        list.forEach {
+            a.put(
+                JSONObject().put("id", it.id).put("t", it.type.name).put("k", it.key)
+                    .put("x", it.x.toDouble()).put("y", it.y.toDouble()).put("r", it.radius.toDouble()).put("n", it.name)
+            )
+        }
+        p(c).edit().putString(mk(pkg, land), a.toString()).apply()
+    }
+
+    fun cursorPath(c: Context, kind: Int): String? =
+        p(c).getString("cursor_$kind", null)?.takeIf { File(it).exists() }
+
+    fun setCursorPath(c: Context, kind: Int, path: String?) {
+        p(c).edit().apply { if (path == null) remove("cursor_$kind") else putString("cursor_$kind", path) }.apply()
+    }
+
+    fun cursorSize(c: Context) = p(c).getFloat("csize", 36f)
+    fun setCursorSize(c: Context, v: Float) = p(c).edit().putFloat("csize", v).apply()
+    fun cursorSpeed(c: Context) = p(c).getFloat("cspeed", 7f)
+    fun setCursorSpeed(c: Context, v: Float) = p(c).edit().putFloat("cspeed", v).apply()
+    fun mouseArrow(c: Context) = p(c).getBoolean("mouse_arrow", true)
+    fun setMouseArrow(c: Context, v: Boolean) = p(c).edit().putBoolean("mouse_arrow", v).apply()
+
+    fun showMarkers(c: Context) = p(c).getBoolean("show_markers", true)
+    fun setShowMarkers(c: Context, v: Boolean) = p(c).edit().putBoolean("show_markers", v).apply()
+    fun showLegend(c: Context) = p(c).getBoolean("show_legend", true)
+    fun setShowLegend(c: Context, v: Boolean) = p(c).edit().putBoolean("show_legend", v).apply()
+
+    fun opacity(c: Context) = p(c).getFloat("opacity", 0.6f)
+    fun setOpacity(c: Context, v: Float) = p(c).edit().putFloat("opacity", v).apply()
+    fun size(c: Context) = p(c).getFloat("size", 26f)
+    fun setSize(c: Context, v: Float) = p(c).edit().putFloat("size", v).apply()
+}

@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Keymaper</string>
+    <string name="a11y_desc">Membaca tombol keyboard, gamepad, dan mouse lalu mengubahnya menjadi ketukan di layar game.</string>
+</resources>
