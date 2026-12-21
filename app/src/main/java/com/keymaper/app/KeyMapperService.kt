@@ -267,8 +267,9 @@ class KeyMapperService : AccessibilityService() {
     }
 
     private fun stickVec(): Pair<Float, Float> {
-        var x = if (padOn) 0f else ax
-        var y = if (padOn) 0f else ay
+        // Combine the left analog stick, D-pad buttons and hat-switch D-pad.
+        var x = if (padOn) 0f else ax + hx
+        var y = if (padOn) 0f else ay + hy
         if (KeyEvent.KEYCODE_A in down || (!padOn && KeyEvent.KEYCODE_DPAD_LEFT in down)) x -= 1f
         if (KeyEvent.KEYCODE_D in down || (!padOn && KeyEvent.KEYCODE_DPAD_RIGHT in down)) x += 1f
         if (KeyEvent.KEYCODE_W in down || (!padOn && KeyEvent.KEYCODE_DPAD_UP in down)) y -= 1f
@@ -520,10 +521,19 @@ class KeyMapperService : AccessibilityService() {
     private fun joy(e: MotionEvent) {
         ax = dz(e.getAxisValue(MotionEvent.AXIS_X))
         ay = dz(e.getAxisValue(MotionEvent.AXIS_Y))
-        rx = dz(e.getAxisValue(MotionEvent.AXIS_Z))
-        ry = dz(e.getAxisValue(MotionEvent.AXIS_RZ))
-        hx = e.getAxisValue(MotionEvent.AXIS_HAT_X)
-        hy = e.getAxisValue(MotionEvent.AXIS_HAT_Y)
+        // Android gamepads commonly expose the right stick as RX/RY.
+        // Keep Z/RZ as a fallback for controllers using the alternate layout.
+        val rightRx = e.getAxisValue(MotionEvent.AXIS_RX)
+        val rightRy = e.getAxisValue(MotionEvent.AXIS_RY)
+        if (abs(rightRx) + abs(rightRy) > 0.02f) {
+            rx = dz(rightRx)
+            ry = dz(rightRy)
+        } else {
+            rx = dz(e.getAxisValue(MotionEvent.AXIS_Z))
+            ry = dz(e.getAxisValue(MotionEvent.AXIS_RZ))
+        }
+        hx = dz(e.getAxisValue(MotionEvent.AXIS_HAT_X))
+        hy = dz(e.getAxisValue(MotionEvent.AXIS_HAT_Y))
         if (Bus.mappings.any { it.type == MapType.STICK }) updateStick()
         updateLook()
     }
