@@ -543,7 +543,8 @@ class OverlayService : Service() {
             return
         }
         if (draft != null) {
-            p.addView(hint("Tekan tombol keyboard/gamepad/mouse"))
+            p.addView(hint("Tekan tombol FISIK gamepad atau keyboard"))
+            p.addView(hint("Keyboard layar tidak diterima"))
             p.addView(btn("Batal") { cancelDraft() })
             return
         }
@@ -556,7 +557,8 @@ class OverlayService : Service() {
                 p.addView(btn("Hapus") { list.removeAll { it.id == sid }; select(null); persist() })
                 p.addView(btn("Selesai") { select(null) })
             } else if (pendingType != null) {
-                p.addView(hint("Ketuk posisi di layar"))
+                p.addView(hint("1. Ketuk posisi tombol di layar"))
+                p.addView(hint("2. Tekan tombol fisik gamepad/keyboard"))
                 p.addView(btn("Batal") { pendingType = null; refreshPanel() })
             } else {
                 p.addView(btn("+Tombol") { startAdd(MapType.TAP) })
