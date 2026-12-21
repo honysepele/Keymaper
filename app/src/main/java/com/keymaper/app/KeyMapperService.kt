@@ -38,7 +38,12 @@ class KeyMapperService : AccessibilityService() {
     private var ry = 0f
     private var hx = 0f
     private var hy = 0f
-    private var stickJob: Runnable? = null
+    private var stickStroke: GestureDescription.StrokeDescription? = null
+    private var stickDispatching = false
+    private var stickStopRequested = false
+    private var stickGeneration = 0
+    private var stickLastX = Float.NaN
+    private var stickLastY = Float.NaN
     private var lookJob: Runnable? = null
     private var cursorJob: Runnable? = null
     private var padOn = false
@@ -82,10 +87,14 @@ class KeyMapperService : AccessibilityService() {
     private fun stopAll() {
         holds.values.forEach { h.removeCallbacks(it) }
         holds.clear()
-        stickJob?.let { h.removeCallbacks(it) }
+        stickGeneration++
+        stickStroke = null
+        stickDispatching = false
+        stickStopRequested = false
+        stickLastX = Float.NaN
+        stickLastY = Float.NaN
         lookJob?.let { h.removeCallbacks(it) }
         cursorJob?.let { h.removeCallbacks(it) }
-        stickJob = null
         lookJob = null
         cursorJob = null
         if (padOn) Bus.cursorUi?.invoke(1, cx, cy, false)
@@ -260,27 +269,118 @@ class KeyMapperService : AccessibilityService() {
     private fun updateStick() {
         val v = stickVec()
         if (v.first == 0f && v.second == 0f) {
-            stickJob?.let { h.removeCallbacks(it) }
-            stickJob = null
+            stickStopRequested = true
+            if (!stickDispatching) finishStickGesture()
             return
         }
-        if (stickJob != null) return
-        val r = object : Runnable {
-            override fun run() {
-                val (vx, vy) = stickVec()
-                val m = Bus.mappings.firstOrNull { it.type == MapType.STICK }
-                if ((vx == 0f && vy == 0f) || m == null) {
-                    stickJob = null
-                    return
-                }
-                val (w, hh) = screen()
-                val rad = m.radius * min(w, hh)
-                swipe(m.x * w, m.y * hh, m.x * w + vx * rad, m.y * hh + vy * rad, 60)
-                h.postDelayed(this, 70)
-            }
+        stickStopRequested = false
+        if (!stickDispatching) dispatchStickSegment(stickGeneration)
+    }
+
+    // Continue one held gesture instead of issuing separate short swipes.
+    private fun dispatchStickSegment(generation: Int) {
+        if (generation != stickGeneration || stickDispatching || stickStopRequested) return
+        val m = Bus.mappings.firstOrNull { it.type == MapType.STICK } ?: return
+        val (vx, vy) = stickVec()
+        if (vx == 0f && vy == 0f) {
+            stickStopRequested = true
+            finishStickGesture()
+            return
         }
-        stickJob = r
-        h.post(r)
+        val (w, hh) = screen()
+        val centerX = m.x * w
+        val centerY = m.y * hh
+        val radius = m.radius * min(w, hh)
+        val targetX = (centerX + vx * radius).coerceIn(0f, w - 1f)
+        val targetY = (centerY + vy * radius).coerceIn(0f, hh - 1f)
+        val path = Path().apply {
+            moveTo(if (stickLastX.isNaN()) centerX else stickLastX,
+                   if (stickLastY.isNaN()) centerY else stickLastY)
+            lineTo(targetX, targetY)
+        }
+        val stroke = runCatching {
+            val previous = stickStroke
+            if (previous == null) GestureDescription.StrokeDescription(path, 0, 70, true)
+            else previous.continueStroke(path, 0, 70, true)
+        }.getOrElse {
+            stickStroke = null
+            stickLastX = Float.NaN
+            stickLastY = Float.NaN
+            GestureDescription.StrokeDescription(path, 0, 70, true)
+        }
+        stickStroke = stroke
+        stickDispatching = true
+        val accepted = dispatchGesture(
+            GestureDescription.Builder().addStroke(stroke).build(),
+            object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    stickDispatching = false
+                    stickLastX = targetX
+                    stickLastY = targetY
+                    if (generation != stickGeneration) return
+                    if (stickStopRequested || stickVec() == (0f to 0f)) finishStickGesture()
+                    else dispatchStickSegment(generation)
+                }
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    stickDispatching = false
+                    stickStroke = null
+                    stickLastX = Float.NaN
+                    stickLastY = Float.NaN
+                    if (generation == stickGeneration && !stickStopRequested && stickVec() != (0f to 0f)) {
+                        h.postDelayed({ dispatchStickSegment(generation) }, 50)
+                    }
+                }
+            }, h
+        )
+        if (!accepted) {
+            stickDispatching = false
+            stickStroke = null
+            h.postDelayed({ dispatchStickSegment(generation) }, 50)
+        }
+    }
+
+    private fun finishStickGesture() {
+        if (stickDispatching) return
+        val previous = stickStroke
+        if (previous == null || stickLastX.isNaN() || stickLastY.isNaN()) {
+            stickStroke = null
+            stickLastX = Float.NaN
+            stickLastY = Float.NaN
+            stickStopRequested = false
+            return
+        }
+        val x = stickLastX
+        val y = stickLastY
+        val path = Path().apply { moveTo(x, y); lineTo(x, y) }
+        val finalStroke = runCatching { previous.continueStroke(path, 0, 40, false) }.getOrNull()
+        if (finalStroke == null) {
+            stickStroke = null
+            stickLastX = Float.NaN
+            stickLastY = Float.NaN
+            stickStopRequested = false
+            return
+        }
+        stickDispatching = true
+        dispatchGesture(
+            GestureDescription.Builder().addStroke(finalStroke).build(),
+            object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    stickDispatching = false
+                    stickStroke = null
+                    stickLastX = Float.NaN
+                    stickLastY = Float.NaN
+                    stickStopRequested = false
+                    if (stickVec() != (0f to 0f)) dispatchStickSegment(stickGeneration)
+                }
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    stickDispatching = false
+                    stickStroke = null
+                    stickLastX = Float.NaN
+                    stickLastY = Float.NaN
+                    stickStopRequested = false
+                }
+            }, h
+        )
     }
 
     private fun updateLook() {
