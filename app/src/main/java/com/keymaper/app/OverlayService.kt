@@ -177,7 +177,12 @@ class MarkerView(c: Context) : View(c) {
         when (e.action) {
             MotionEvent.ACTION_DOWN -> {
                 val hr = Store.size(context) * d * 1.3f
-                val hit = items.lastOrNull { hypot(it.x * width - e.x, it.y * height - e.y) < hr }
+                val hit = items.lastOrNull { m ->
+                    val targetRadius = if (m.type == MapType.STICK || m.type == MapType.LOOK) {
+                        m.radius * min(width, height)
+                    } else hr
+                    hypot(m.x * width - e.x, m.y * height - e.y) < maxOf(hr, targetRadius)
+                }
                 if (hit != null) {
                     dragId = hit.id
                     moved = false
@@ -466,7 +471,12 @@ class OverlayService : Service() {
         if (editing) {
             val sid = selectedId
             if (sid != null) {
-                p.addView(hint("Geser untuk pindah"))
+                val selected = list.firstOrNull { it.id == sid }
+                p.addView(hint(if (selected?.type == MapType.STICK) "Geser analog ke sudut yang diinginkan" else "Geser untuk pindah"))
+                if (selected?.type == MapType.STICK || selected?.type == MapType.LOOK) {
+                    p.addView(btn("Ukuran −") { resizeSelected(-0.02f) })
+                    p.addView(btn("Ukuran +") { resizeSelected(0.02f) })
+                }
                 p.addView(btn("Nama") { namingId = sid; refreshPanel() })
                 p.addView(btn("Hapus") { list.removeAll { it.id == sid }; select(null); persist() })
                 p.addView(btn("Selesai") { select(null) })
@@ -483,7 +493,7 @@ class OverlayService : Service() {
                 p.addView(btn("Reset") { list.clear(); persist() })
             }
         }
-        p.addView(btn(if (showMarkers) "Tombol On" else "Tombol Off") { toggleMarkers() })
+        p.addView(btn(if (showMarkers) "Label On" else "Label Off") { toggleMarkers() })
         p.addView(btn(if (showLegend) "Info On" else "Info Off") { toggleLegend() })
         p.addView(btn("Sembunyi") { setHidden(true) })
         p.addView(btn("Tutup") { stopSelf() })
@@ -528,6 +538,17 @@ class OverlayService : Service() {
         layer?.visibility = v
         cursorLayer?.visibility = v
         getSystemService(NotificationManager::class.java).notify(1, notif())
+    }
+
+    private fun resizeSelected(delta: Float) {
+        val id = selectedId ?: return
+        list = list.map {
+            if (it.id == id && (it.type == MapType.STICK || it.type == MapType.LOOK)) {
+                it.copy(radius = (it.radius + delta).coerceIn(0.06f, 0.32f))
+            } else it
+        }.toMutableList()
+        persist()
+        refreshPanel()
     }
 
     private fun select(id: String?) {
