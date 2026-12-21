@@ -25,12 +25,22 @@ object Bus {
     @Volatile var service: KeyMapperService? = null
     @Volatile var cursorUi: ((Int, Float, Float, Boolean) -> Unit)? = null
     @Volatile var refresh: (() -> Unit)? = null
+    @Volatile var gameFg = true
+    @Volatile var gamePkg = ""
+    @Volatile var onFg: ((Boolean) -> Unit)? = null
+    @Volatile var catcherFocus = false
+    @Volatile var lastKey = "-"
+    @Volatile var dbgAx = 0f
+    @Volatile var dbgAy = 0f
+    @Volatile var dbgRx = 0f
+    @Volatile var dbgRy = 0f
+    @Volatile var dbgHx = 0f
+    @Volatile var dbgHy = 0f
 }
 
 class KeyMapperService : AccessibilityService() {
     private val h = Handler(Looper.getMainLooper())
     private val down = HashSet<Int>()
-    private val cursorDpad = HashSet<Int>()
     private val holds = HashMap<Int, Runnable>()
     private var buttons = 0
     private var ax = 0f
@@ -39,21 +49,15 @@ class KeyMapperService : AccessibilityService() {
     private var ry = 0f
     private var hx = 0f
     private var hy = 0f
-    private var stickStroke: GestureDescription.StrokeDescription? = null
-    private var stickDispatching = false
-    private var stickStopRequested = false
-    private var stickGeneration = 0
-    private var stickLastX = Float.NaN
-    private var stickLastY = Float.NaN
+    private var stickJob: Runnable? = null
     private var lookJob: Runnable? = null
-    private var lookStroke: GestureDescription.StrokeDescription? = null
-    private var lookDispatching = false
-    private var lookStopRequested = false
-    private var lookGeneration = 0
-    private var lookLastX = Float.NaN
-    private var lookLastY = Float.NaN
     private var cursorJob: Runnable? = null
     private var padOn = false
+    private var tUp = 0L
+    private var tDown = 0L
+    private var hatUp = false
+    private var hatDn = false
+    private val dp = HashSet<Int>()
     private var cx = Float.NaN
     private var cy = 0f
     private var mouseX = Float.NaN
@@ -66,6 +70,7 @@ class KeyMapperService : AccessibilityService() {
         KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
         KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT
     )
+    private val clickDefaults = setOf(KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER)
     private val stickKeys = dpadKeys + setOf(
         KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_D
     )
@@ -81,7 +86,17 @@ class KeyMapperService : AccessibilityService() {
         }
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = event.packageName?.toString() ?: return
+        if (pkg == packageName || pkg == "com.android.systemui" || pkg.contains("inputmethod") || pkg.contains("keyboard")) return
+        val g = Bus.gamePkg
+        val now = g.isEmpty() || pkg == g
+        if (now != Bus.gameFg) {
+            Bus.gameFg = now
+            Bus.onFg?.invoke(now)
+        }
+    }
 
     override fun onInterrupt() {}
 
@@ -94,26 +109,15 @@ class KeyMapperService : AccessibilityService() {
     private fun stopAll() {
         holds.values.forEach { h.removeCallbacks(it) }
         holds.clear()
-        stickGeneration++
-        stickStroke = null
-        stickDispatching = false
-        stickStopRequested = false
-        stickLastX = Float.NaN
-        stickLastY = Float.NaN
-        lookGeneration++
-        lookStroke = null
-        lookDispatching = false
-        lookStopRequested = false
-        lookLastX = Float.NaN
-        lookLastY = Float.NaN
+        stickJob?.let { h.removeCallbacks(it) }
         lookJob?.let { h.removeCallbacks(it) }
         cursorJob?.let { h.removeCallbacks(it) }
+        stickJob = null
         lookJob = null
         cursorJob = null
         if (padOn) Bus.cursorUi?.invoke(1, cx, cy, false)
         padOn = false
         down.clear()
-        cursorDpad.clear()
     }
 
     private fun screen(): Pair<Int, Int> {
@@ -140,13 +144,12 @@ class KeyMapperService : AccessibilityService() {
     }
 
     private fun syncState() {
-        if (padOn && !Bus.playing) setCursor(false)
+        if (padOn && (!Bus.playing || !Bus.gameFg)) setCursor(false)
     }
 
     private fun setCursor(on: Boolean) {
         padOn = on
         down.removeAll(dpadKeys)
-        cursorDpad.clear()
         if (on) {
             val (w, hh) = screen()
             if (cx.isNaN()) {
@@ -188,10 +191,10 @@ class KeyMapperService : AccessibilityService() {
     private fun cursorVec(): Pair<Float, Float> {
         var x = curve(ax + hx)
         var y = curve(ay + hy)
-        if (KeyEvent.KEYCODE_DPAD_LEFT in cursorDpad) x -= 1f
-        if (KeyEvent.KEYCODE_DPAD_RIGHT in cursorDpad) x += 1f
-        if (KeyEvent.KEYCODE_DPAD_UP in cursorDpad) y -= 1f
-        if (KeyEvent.KEYCODE_DPAD_DOWN in cursorDpad) y += 1f
+        if (KeyEvent.KEYCODE_DPAD_LEFT in down) x -= 1f
+        if (KeyEvent.KEYCODE_DPAD_RIGHT in down) x += 1f
+        if (KeyEvent.KEYCODE_DPAD_UP in down) y -= 1f
+        if (KeyEvent.KEYCODE_DPAD_DOWN in down) y += 1f
         val l = hypot(x, y)
         if (l > 1f) {
             x /= l
@@ -208,13 +211,23 @@ class KeyMapperService : AccessibilityService() {
 
     private fun handle(code: Int, isDown: Boolean): Boolean {
         syncState()
+        if (isDown) Bus.lastKey = keyLabel(code)
+        if (code in dpadKeys) {
+            if (isDown) dp.add(code) else dp.remove(code)
+        }
         val bl = Bus.bindListener
         if (bl != null) {
             if (isDown) bl(code)
             return true
         }
-        if (!Bus.playing) return false
+        if (!Bus.playing || !Bus.gameFg) return false
         val list = Bus.mappings
+        if (isDown && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) &&
+            combo(code == KeyEvent.KEYCODE_DPAD_UP)
+        ) {
+            setCursor(!padOn)
+            return true
+        }
         if (list.any { it.key == code && it.type == MapType.CURSOR_TOGGLE }) {
             if (isDown) {
                 if (down.add(code)) setCursor(!padOn)
@@ -227,8 +240,14 @@ class KeyMapperService : AccessibilityService() {
             } else down.remove(code)
             return true
         }
+        if (padOn && code in clickDefaults && list.none { it.type == MapType.CURSOR_CLICK }) {
+            if (isDown) {
+                if (down.add(code)) swipe(cx, cy, cx, cy, 30)
+            } else down.remove(code)
+            return true
+        }
         if (padOn && code in dpadKeys) {
-            if (isDown) cursorDpad.add(code) else cursorDpad.remove(code)
+            if (isDown) down.add(code) else down.remove(code)
             return true
         }
         val hits = list.filter { it.key == code && (it.type == MapType.TAP || it.type == MapType.HOLD) }
@@ -267,7 +286,6 @@ class KeyMapperService : AccessibilityService() {
     }
 
     private fun stickVec(): Pair<Float, Float> {
-        // Combine the left analog stick, D-pad buttons and hat-switch D-pad.
         var x = if (padOn) 0f else ax + hx
         var y = if (padOn) 0f else ay + hy
         if (KeyEvent.KEYCODE_A in down || (!padOn && KeyEvent.KEYCODE_DPAD_LEFT in down)) x -= 1f
@@ -285,228 +303,51 @@ class KeyMapperService : AccessibilityService() {
     private fun updateStick() {
         val v = stickVec()
         if (v.first == 0f && v.second == 0f) {
-            stickStopRequested = true
-            if (!stickDispatching) finishStickGesture()
+            stickJob?.let { h.removeCallbacks(it) }
+            stickJob = null
             return
         }
-        stickStopRequested = false
-        if (!stickDispatching) dispatchStickSegment(stickGeneration)
+        if (stickJob != null) return
+        val r = object : Runnable {
+            override fun run() {
+                val (vx, vy) = stickVec()
+                val m = Bus.mappings.firstOrNull { it.type == MapType.STICK }
+                if ((vx == 0f && vy == 0f) || m == null) {
+                    stickJob = null
+                    return
+                }
+                val (w, hh) = screen()
+                val rad = m.radius * min(w, hh)
+                swipe(m.x * w, m.y * hh, m.x * w + vx * rad, m.y * hh + vy * rad, 60)
+                h.postDelayed(this, 70)
+            }
+        }
+        stickJob = r
+        h.post(r)
     }
 
-    // Continue one held gesture instead of issuing separate short swipes.
-    private fun dispatchStickSegment(generation: Int) {
-        if (generation != stickGeneration || stickDispatching || stickStopRequested) return
-        val m = Bus.mappings.firstOrNull { it.type == MapType.STICK } ?: return
-        val (vx, vy) = stickVec()
-        if (vx == 0f && vy == 0f) {
-            stickStopRequested = true
-            finishStickGesture()
-            return
-        }
-        val (w, hh) = screen()
-        val centerX = m.x * w
-        val centerY = m.y * hh
-        val radius = m.radius * min(w, hh)
-        val targetX = (centerX + vx * radius).coerceIn(0f, w - 1f)
-        val targetY = (centerY + vy * radius).coerceIn(0f, hh - 1f)
-        val path = Path().apply {
-            moveTo(if (stickLastX.isNaN()) centerX else stickLastX,
-                   if (stickLastY.isNaN()) centerY else stickLastY)
-            lineTo(targetX, targetY)
-        }
-        val stroke = runCatching {
-            val previous = stickStroke
-            if (previous == null) GestureDescription.StrokeDescription(path, 0, 70, true)
-            else previous.continueStroke(path, 0, 70, true)
-        }.getOrElse {
-            stickStroke = null
-            stickLastX = Float.NaN
-            stickLastY = Float.NaN
-            GestureDescription.StrokeDescription(path, 0, 70, true)
-        }
-        stickStroke = stroke
-        stickDispatching = true
-        val accepted = dispatchGesture(
-            GestureDescription.Builder().addStroke(stroke).build(),
-            object : GestureResultCallback() {
-                override fun onCompleted(gestureDescription: GestureDescription?) {
-                    stickDispatching = false
-                    stickLastX = targetX
-                    stickLastY = targetY
-                    if (generation != stickGeneration) return
-                    if (stickStopRequested || stickVec() == (0f to 0f)) finishStickGesture()
-                    else dispatchStickSegment(generation)
-                }
-                override fun onCancelled(gestureDescription: GestureDescription?) {
-                    stickDispatching = false
-                    stickStroke = null
-                    stickLastX = Float.NaN
-                    stickLastY = Float.NaN
-                    if (generation == stickGeneration && !stickStopRequested && stickVec() != (0f to 0f)) {
-                        h.postDelayed({ dispatchStickSegment(generation) }, 50)
-                    }
-                }
-            }, h
-        )
-        if (!accepted) {
-            stickDispatching = false
-            stickStroke = null
-            h.postDelayed({ dispatchStickSegment(generation) }, 50)
-        }
-    }
-
-    private fun finishStickGesture() {
-        if (stickDispatching) return
-        val previous = stickStroke
-        if (previous == null || stickLastX.isNaN() || stickLastY.isNaN()) {
-            stickStroke = null
-            stickLastX = Float.NaN
-            stickLastY = Float.NaN
-            stickStopRequested = false
-            return
-        }
-        val x = stickLastX
-        val y = stickLastY
-        val path = Path().apply { moveTo(x, y); lineTo(x, y) }
-        val finalStroke = runCatching { previous.continueStroke(path, 0, 40, false) }.getOrNull()
-        if (finalStroke == null) {
-            stickStroke = null
-            stickLastX = Float.NaN
-            stickLastY = Float.NaN
-            stickStopRequested = false
-            return
-        }
-        stickDispatching = true
-        dispatchGesture(
-            GestureDescription.Builder().addStroke(finalStroke).build(),
-            object : GestureResultCallback() {
-                override fun onCompleted(gestureDescription: GestureDescription?) {
-                    stickDispatching = false
-                    stickStroke = null
-                    stickLastX = Float.NaN
-                    stickLastY = Float.NaN
-                    stickStopRequested = false
-                    if (stickVec() != (0f to 0f)) dispatchStickSegment(stickGeneration)
-                }
-                override fun onCancelled(gestureDescription: GestureDescription?) {
-                    stickDispatching = false
-                    stickStroke = null
-                    stickLastX = Float.NaN
-                    stickLastY = Float.NaN
-                    stickStopRequested = false
-                }
-            }, h
-        )
-    }
-
-    // Keep the camera finger pressed and move it continuously with the right stick.
     private fun updateLook() {
         if (rx == 0f && ry == 0f) {
-            lookStopRequested = true
-            if (!lookDispatching) finishLookGesture()
+            lookJob?.let { h.removeCallbacks(it) }
+            lookJob = null
             return
         }
-        lookStopRequested = false
-        if (!lookDispatching) dispatchLookSegment(lookGeneration)
-    }
-
-    private fun dispatchLookSegment(generation: Int) {
-        if (generation != lookGeneration || lookDispatching || lookStopRequested) return
-        val m = Bus.mappings.firstOrNull { it.type == MapType.LOOK } ?: return
-        val (w, hh) = screen()
-        val centerX = m.x * w
-        val centerY = m.y * hh
-        val radius = m.radius * min(w, hh)
-        val targetX = (centerX + rx * radius).coerceIn(0f, w - 1f)
-        val targetY = (centerY + ry * radius).coerceIn(0f, hh - 1f)
-        val path = Path().apply {
-            moveTo(if (lookLastX.isNaN()) centerX else lookLastX,
-                   if (lookLastY.isNaN()) centerY else lookLastY)
-            lineTo(targetX, targetY)
-        }
-        val stroke = runCatching {
-            val previous = lookStroke
-            if (previous == null) GestureDescription.StrokeDescription(path, 0, 70, true)
-            else previous.continueStroke(path, 0, 70, true)
-        }.getOrElse {
-            lookStroke = null
-            lookLastX = Float.NaN
-            lookLastY = Float.NaN
-            GestureDescription.StrokeDescription(path, 0, 70, true)
-        }
-        lookStroke = stroke
-        lookDispatching = true
-        val accepted = dispatchGesture(
-            GestureDescription.Builder().addStroke(stroke).build(),
-            object : GestureResultCallback() {
-                override fun onCompleted(gestureDescription: GestureDescription?) {
-                    lookDispatching = false
-                    lookLastX = targetX
-                    lookLastY = targetY
-                    if (generation != lookGeneration) return
-                    if (lookStopRequested || (rx == 0f && ry == 0f)) finishLookGesture()
-                    else dispatchLookSegment(generation)
+        if (lookJob != null) return
+        val r = object : Runnable {
+            override fun run() {
+                val m = Bus.mappings.firstOrNull { it.type == MapType.LOOK }
+                if ((rx == 0f && ry == 0f) || m == null) {
+                    lookJob = null
+                    return
                 }
-                override fun onCancelled(gestureDescription: GestureDescription?) {
-                    lookDispatching = false
-                    lookStroke = null
-                    lookLastX = Float.NaN
-                    lookLastY = Float.NaN
-                    if (generation == lookGeneration && !lookStopRequested && (rx != 0f || ry != 0f)) {
-                        h.postDelayed({ dispatchLookSegment(generation) }, 50)
-                    }
-                }
-            }, h
-        )
-        if (!accepted) {
-            lookDispatching = false
-            lookStroke = null
-            h.postDelayed({ dispatchLookSegment(generation) }, 50)
+                val (w, hh) = screen()
+                val rad = m.radius * min(w, hh)
+                swipe(m.x * w, m.y * hh, m.x * w + rx * rad, m.y * hh + ry * rad, 60)
+                h.postDelayed(this, 70)
+            }
         }
-    }
-
-    private fun finishLookGesture() {
-        if (lookDispatching) return
-        val previous = lookStroke
-        if (previous == null || lookLastX.isNaN() || lookLastY.isNaN()) {
-            lookStroke = null
-            lookLastX = Float.NaN
-            lookLastY = Float.NaN
-            lookStopRequested = false
-            return
-        }
-        val x = lookLastX
-        val y = lookLastY
-        val path = Path().apply { moveTo(x, y); lineTo(x, y) }
-        val finalStroke = runCatching { previous.continueStroke(path, 0, 40, false) }.getOrNull()
-        if (finalStroke == null) {
-            lookStroke = null
-            lookLastX = Float.NaN
-            lookLastY = Float.NaN
-            lookStopRequested = false
-            return
-        }
-        lookDispatching = true
-        dispatchGesture(
-            GestureDescription.Builder().addStroke(finalStroke).build(),
-            object : GestureResultCallback() {
-                override fun onCompleted(gestureDescription: GestureDescription?) {
-                    lookDispatching = false
-                    lookStroke = null
-                    lookLastX = Float.NaN
-                    lookLastY = Float.NaN
-                    lookStopRequested = false
-                    if (rx != 0f || ry != 0f) dispatchLookSegment(lookGeneration)
-                }
-                override fun onCancelled(gestureDescription: GestureDescription?) {
-                    lookDispatching = false
-                    lookStroke = null
-                    lookLastX = Float.NaN
-                    lookLastY = Float.NaN
-                    lookStopRequested = false
-                }
-            }, h
-        )
+        lookJob = r
+        h.post(r)
     }
 
     override fun onMotionEvent(event: MotionEvent) {
@@ -518,22 +359,59 @@ class KeyMapperService : AccessibilityService() {
 
     private fun dz(v: Float) = if (abs(v) < 0.2f) 0f else v
 
+    private fun combo(isUp: Boolean): Boolean {
+        val now = SystemClock.uptimeMillis()
+        val other = if (isUp) tDown else tUp
+        if (isUp) tUp = now else tDown = now
+        val held = if (isUp) KeyEvent.KEYCODE_DPAD_DOWN in dp else KeyEvent.KEYCODE_DPAD_UP in dp
+        val hit = held || now - other < 300
+        if (hit) {
+            tUp = 0L
+            tDown = 0L
+        }
+        return hit
+    }
+
+    fun feedKey(code: Int, isDown: Boolean): Boolean = handle(code, isDown)
+
+    fun feedMotion(e: MotionEvent) {
+        syncState()
+        if (!Bus.active) return
+        if (e.isFromSource(InputDevice.SOURCE_JOYSTICK)) joy(e)
+    }
+
+    private fun hat(v: Float) {
+        val up = v < -0.5f
+        val dn = v > 0.5f
+        val ok = Bus.playing && Bus.bindListener == null
+        if (up && !hatUp) {
+            if (ok && combo(true)) setCursor(!padOn)
+            dp.add(KeyEvent.KEYCODE_DPAD_UP)
+        } else if (!up) dp.remove(KeyEvent.KEYCODE_DPAD_UP)
+        if (dn && !hatDn) {
+            if (ok && combo(false)) setCursor(!padOn)
+            dp.add(KeyEvent.KEYCODE_DPAD_DOWN)
+        } else if (!dn) dp.remove(KeyEvent.KEYCODE_DPAD_DOWN)
+        hatUp = up
+        hatDn = dn
+    }
+
     private fun joy(e: MotionEvent) {
         ax = dz(e.getAxisValue(MotionEvent.AXIS_X))
         ay = dz(e.getAxisValue(MotionEvent.AXIS_Y))
-        // Android gamepads commonly expose the right stick as RX/RY.
-        // Keep Z/RZ as a fallback for controllers using the alternate layout.
-        val rightRx = e.getAxisValue(MotionEvent.AXIS_RX)
-        val rightRy = e.getAxisValue(MotionEvent.AXIS_RY)
-        if (abs(rightRx) + abs(rightRy) > 0.02f) {
-            rx = dz(rightRx)
-            ry = dz(rightRy)
-        } else {
-            rx = dz(e.getAxisValue(MotionEvent.AXIS_Z))
-            ry = dz(e.getAxisValue(MotionEvent.AXIS_RZ))
-        }
-        hx = dz(e.getAxisValue(MotionEvent.AXIS_HAT_X))
-        hy = dz(e.getAxisValue(MotionEvent.AXIS_HAT_Y))
+        val z = dz(e.getAxisValue(MotionEvent.AXIS_Z))
+        val rz = dz(e.getAxisValue(MotionEvent.AXIS_RZ))
+        rx = if (z != 0f) z else dz(e.getAxisValue(MotionEvent.AXIS_RX))
+        ry = if (rz != 0f) rz else dz(e.getAxisValue(MotionEvent.AXIS_RY))
+        hx = e.getAxisValue(MotionEvent.AXIS_HAT_X)
+        hy = e.getAxisValue(MotionEvent.AXIS_HAT_Y)
+        Bus.dbgAx = ax
+        Bus.dbgAy = ay
+        Bus.dbgRx = rx
+        Bus.dbgRy = ry
+        Bus.dbgHx = hx
+        Bus.dbgHy = hy
+        hat(hy)
         if (Bus.mappings.any { it.type == MapType.STICK }) updateStick()
         updateLook()
     }

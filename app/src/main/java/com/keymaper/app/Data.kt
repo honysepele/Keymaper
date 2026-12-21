@@ -93,6 +93,12 @@ object Store {
     fun mouseArrow(c: Context) = p(c).getBoolean("mouse_arrow", true)
     fun setMouseArrow(c: Context, v: Boolean) = p(c).edit().putBoolean("mouse_arrow", v).apply()
 
+    fun focusInput(c: Context) = p(c).getBoolean("focus_input", true)
+    fun setFocusInput(c: Context, v: Boolean) = p(c).edit().putBoolean("focus_input", v).apply()
+
+    fun showAnalog(c: Context) = p(c).getBoolean("show_analog", true)
+    fun setShowAnalog(c: Context, v: Boolean) = p(c).edit().putBoolean("show_analog", v).apply()
+
     fun showMarkers(c: Context) = p(c).getBoolean("show_markers", true)
     fun setShowMarkers(c: Context, v: Boolean) = p(c).edit().putBoolean("show_markers", v).apply()
     fun showLegend(c: Context) = p(c).getBoolean("show_legend", true)

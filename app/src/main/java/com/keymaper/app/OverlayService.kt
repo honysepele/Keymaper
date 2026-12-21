@@ -1,5 +1,6 @@
 package com.keymaper.app
 
+import android.accessibilityservice.AccessibilityService
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -18,10 +19,12 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
-import android.os.Looper
 import android.os.IBinder
+import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
+import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewOutlineProvider
@@ -67,6 +70,8 @@ class MarkerView(c: Context) : View(c) {
     var editing = false
     var showMarkers = true
     var showLegend = true
+    var showAnalog = true
+    var diag: List<String> = emptyList()
     var selectedId: String? = null
     var onTap: ((Float, Float, Int, Int) -> Unit)? = null
     var onSelect: ((String) -> Unit)? = null
@@ -89,8 +94,8 @@ class MarkerView(c: Context) : View(c) {
     }
 
     private fun colorOf(m: Mapping): Int = when (m.type) {
-        MapType.CURSOR_TOGGLE, MapType.CURSOR_CLICK -> 0xFF14B8A6.toInt()
-        MapType.STICK, MapType.LOOK -> 0xFF3B82F6.toInt()
+        MapType.CURSOR_TOGGLE, MapType.CURSOR_CLICK -> 0xFFB892FF.toInt()
+        MapType.STICK, MapType.LOOK -> 0xFF5E2BD9.toInt()
         else -> 0xFF8B3DFF.toInt()
     }
 
@@ -99,11 +104,13 @@ class MarkerView(c: Context) : View(c) {
         val a = (Store.opacity(context) * 255).toInt()
         val r = Store.size(context) * d
         if (editing) cv.drawColor(0x44000000)
-        if (showMarkers || editing) {
-            items.forEach { draw(cv, it, r, a, d, false) }
-            draft?.let { draw(cv, it, r, 255, d, true) }
+        items.forEach { m ->
+            val big = m.type == MapType.STICK || m.type == MapType.LOOK
+            if (editing || (if (big) showAnalog else showMarkers)) draw(cv, m, r, a, d, false)
         }
+        draft?.let { draw(cv, it, r, 255, d, true) }
         if (showLegend) legend(cv, d)
+        if (diag.isNotEmpty()) diagCard(cv, d)
     }
 
     private fun draw(cv: Canvas, m: Mapping, r: Float, a: Int, d: Float, isDraft: Boolean) {
@@ -112,19 +119,19 @@ class MarkerView(c: Context) : View(c) {
         val big = m.type == MapType.STICK || m.type == MapType.LOOK
         val rr = if (big) m.radius * min(width, height) else r
         val sel = m.id == selectedId
-        fill.color = if (isDraft) 0xFFFFB020.toInt() else colorOf(m)
+        fill.color = if (isDraft) 0xFFB892FF.toInt() else colorOf(m)
         fill.alpha = if (big) a / 3 else a
-        line.color = if (sel) 0xFFFFD27A.toInt() else Color.WHITE
+        line.color = if (sel || editing) Color.WHITE else 0xFFB892FF.toInt()
         line.alpha = if (sel) 255 else a
         line.strokeWidth = (if (sel) 3f else 1.5f) * d
-        cv.drawCircle(cx, cy, rr, fill)
+        if (editing || isDraft) cv.drawCircle(cx, cy, rr, fill)
         cv.drawCircle(cx, cy, rr, line)
         if (big) {
             fill.alpha = a
-            cv.drawCircle(cx, cy, r * 0.75f, fill)
+            if (editing || isDraft) cv.drawCircle(cx, cy, r * 0.75f, fill)
             cv.drawCircle(cx, cy, r * 0.75f, line)
         }
-        txt.alpha = 255
+        txt.alpha = if (editing || isDraft) 255 else maxOf(a, 130)
         if (isDraft) {
             txt.textSize = 14f * d
             cv.drawText("?", cx, cy + 5f * d, txt)
@@ -142,16 +149,16 @@ class MarkerView(c: Context) : View(c) {
     private fun legend(cv: Canvas, d: Float) {
         if (items.isEmpty()) return
         val rows = items.take(12)
-        ltxt.textSize = 12f * d
-        val pad = 10f * d
-        val lh = 19f * d
+        ltxt.textSize = 10f * d
+        val pad = 9f * d
+        val lh = 16f * d
         var w = ltxt.measureText("Keterangan")
         rows.forEach { w = maxOf(w, ltxt.measureText(mappingName(it)) + ltxt.measureText(mappingKey(it)) + 38f * d) }
         val bw = w + pad * 2
         val bh = pad * 2 + lh * (rows.size + 1)
         val left = width - bw - 12f * d
         val top = 16f * d
-        fill.color = 0xD9140A2B.toInt()
+        fill.color = 0xCC000000.toInt()
         cv.drawRoundRect(left, top, left + bw, top + bh, 16f * d, 16f * d, fill)
         line.color = 0x33FFFFFF
         line.strokeWidth = d
@@ -173,18 +180,28 @@ class MarkerView(c: Context) : View(c) {
         ltxt.textAlign = Paint.Align.LEFT
     }
 
+    private fun diagCard(cv: Canvas, d: Float) {
+        ltxt.textSize = 10f * d
+        ltxt.textAlign = Paint.Align.LEFT
+        val pad = 8f * d
+        val lh = 15f * d
+        var w = 0f
+        diag.forEach { w = maxOf(w, ltxt.measureText(it)) }
+        val left = 12f * d
+        val top = 110f * d
+        fill.color = 0xCC000000.toInt()
+        cv.drawRoundRect(left, top, left + w + pad * 2, top + pad * 2 + lh * diag.size, 12f * d, 12f * d, fill)
+        ltxt.color = Color.WHITE
+        diag.forEachIndexed { i, t -> cv.drawText(t, left + pad, top + pad + lh * (i + 0.8f), ltxt) }
+    }
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (!editing) return false
         val d = resources.displayMetrics.density
         when (e.action) {
             MotionEvent.ACTION_DOWN -> {
                 val hr = Store.size(context) * d * 1.3f
-                val hit = items.lastOrNull { m ->
-                    val targetRadius = if (m.type == MapType.STICK || m.type == MapType.LOOK) {
-                        m.radius * min(width, height)
-                    } else hr
-                    hypot(m.x * width - e.x, m.y * height - e.y) < maxOf(hr, targetRadius)
-                }
+                val hit = items.lastOrNull { hypot(it.x * width - e.x, it.y * height - e.y) < hr }
                 if (hit != null) {
                     dragId = hit.id
                     moved = false
@@ -205,6 +222,36 @@ class MarkerView(c: Context) : View(c) {
     }
 }
 
+class InputCatcher(c: Context) : FrameLayout(c) {
+    init {
+        isFocusable = true
+        isFocusableInTouchMode = true
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        Bus.catcherFocus = hasWindowFocus
+    }
+
+    override fun dispatchGenericMotionEvent(e: MotionEvent): Boolean {
+        if (e.isFromSource(InputDevice.SOURCE_JOYSTICK)) {
+            Bus.service?.feedMotion(e)
+            return true
+        }
+        return super.dispatchGenericMotionEvent(e)
+    }
+
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        val s = Bus.service
+        if (s != null && s.feedKey(e.keyCode, e.action == KeyEvent.ACTION_DOWN)) return true
+        if (e.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (e.action == KeyEvent.ACTION_UP) s?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            return true
+        }
+        return super.dispatchKeyEvent(e)
+    }
+}
+
 class OverlayService : Service() {
     companion object {
         const val EXTRA_PKG = "pkg"
@@ -218,17 +265,9 @@ class OverlayService : Service() {
     private var root: LinearLayout? = null
     private var panel: LinearLayout? = null
     private var cursorLayer: FrameLayout? = null
+    private var inputCatcher: InputCatcher? = null
     private var mouseArrow: ImageView? = null
     private var padArrow: ImageView? = null
-    private var statsView: TextView? = null
-    private val statsHandler = Handler(Looper.getMainLooper())
-    private val statsTick = object : Runnable {
-        override fun run() {
-            val hz = runCatching { wm.defaultDisplay.refreshRate }.getOrDefault(0f)
-            statsView?.text = if (hz > 0f) "Layar ${hz.toInt()} Hz" else "Refresh layar"
-            statsHandler.postDelayed(this, 1500)
-        }
-    }
     private lateinit var lp: WindowManager.LayoutParams
     private lateinit var layerLp: WindowManager.LayoutParams
     private var pkg = ""
@@ -240,10 +279,21 @@ class OverlayService : Service() {
     private var selectedId: String? = null
     private var namingId: String? = null
     private var showMarkers = true
-    private var showLegend = true
+    private var showAnalog = true
+    private var showLegend = false
+    private var legendPinned = false
+    private var diagOn = false
+    private val ui = Handler(Looper.getMainLooper())
+    private var legendJob: Runnable? = null
+    private var icLp: WindowManager.LayoutParams? = null
     private var list = mutableListOf<Mapping>()
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    @Suppress("DEPRECATION")
+    private fun overlayType() =
+        if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        else WindowManager.LayoutParams.TYPE_PHONE
 
     private fun dpi(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -272,7 +322,9 @@ class OverlayService : Service() {
 
     private fun startFg() {
         val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CH, "Overlay Keymaper", NotificationManager.IMPORTANCE_LOW))
+        if (Build.VERSION.SDK_INT >= 26) {
+            nm.createNotificationChannel(NotificationChannel(CH, "Overlay Keymaper", NotificationManager.IMPORTANCE_LOW))
+        }
         ServiceCompat.startForeground(
             this, 1, notif(),
             if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
@@ -313,12 +365,13 @@ class OverlayService : Service() {
 
     private fun build() {
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        val type = overlayType()
         val mv = MarkerView(this)
         showMarkers = Store.showMarkers(this)
-        showLegend = Store.showLegend(this)
+        showAnalog = Store.showAnalog(this)
         mv.showMarkers = showMarkers
-        mv.showLegend = showLegend
+        mv.showAnalog = showAnalog
+        mv.showLegend = false
         mv.onTap = { fx, fy, w, h -> onLayerTap(fx, fy, w, h) }
         mv.onSelect = { id -> select(id) }
         mv.onMove = { id, fx, fy ->
@@ -339,6 +392,19 @@ class OverlayService : Service() {
         }
         wm.addView(mv, layerLp)
 
+        if (Store.focusInput(this)) {
+            val ic = InputCatcher(this)
+            inputCatcher = ic
+            val ilp = WindowManager.LayoutParams(
+                1, 1, type,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM,
+                PixelFormat.TRANSLUCENT
+            ).apply { gravity = Gravity.TOP or Gravity.START }
+            icLp = ilp
+            wm.addView(ic, ilp)
+            ic.requestFocus()
+        }
+
         val cl = FrameLayout(this)
         cursorLayer = cl
         mouseArrow = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_START; visibility = View.GONE; cl.addView(this) }
@@ -356,32 +422,8 @@ class OverlayService : Service() {
                 }
             }
         )
-        val stats = TextView(this).apply {
-            text = "Layar -- Hz"
-            setTextColor(Color.WHITE)
-            textSize = 10.5f
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(dpi(10), dpi(6), dpi(10), dpi(6))
-            background = bg(0xB8140A2B.toInt(), 14)
-        }
-        statsView = stats
-        wm.addView(
-            stats,
-            WindowManager.LayoutParams(
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                type, layerFlags(false), PixelFormat.TRANSLUCENT
-            ).apply {
-                gravity = Gravity.TOP or Gravity.END
-                x = dpi(10)
-                y = dpi(42)
-                if (Build.VERSION.SDK_INT >= 28) {
-                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                }
-            }
-        )
-        statsHandler.post(statsTick)
         Bus.cursorUi = { kind, x, y, vis -> moveCursor(kind, x, y, vis) }
+        Bus.onFg = { applyVisibility() }
         Bus.refresh = {
             applyCursors()
             layer?.invalidate()
@@ -392,8 +434,8 @@ class OverlayService : Service() {
             setPadding(dpi(6), dpi(6), dpi(6), dpi(6))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(0xE6140A2B.toInt())
-                setStroke(dpi(1), 0x66FFFFFF)
+                setColor(0xFF000000.toInt())
+                setStroke(dpi(2), 0xFF8B3DFF.toInt())
             }
             clipToOutline = true
             outlineProvider = object : ViewOutlineProvider() {
@@ -401,7 +443,7 @@ class OverlayService : Service() {
                     o.setOval(0, 0, v.width, v.height)
                 }
             }
-            layoutParams = LinearLayout.LayoutParams(dpi(46), dpi(46))
+            layoutParams = LinearLayout.LayoutParams(dpi(40), dpi(40))
         }
         val pn = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -417,7 +459,7 @@ class OverlayService : Service() {
         val r = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = bg(0xCC140A2B.toInt(), 30)
+            background = bg(0xF2000000.toInt(), 24)
             setPadding(dpi(3), dpi(3), dpi(3), dpi(3))
             addView(bubble)
             addView(host)
@@ -427,7 +469,8 @@ class OverlayService : Service() {
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             type,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -464,25 +507,26 @@ class OverlayService : Service() {
         })
         wm.addView(r, lp)
         refreshPanel()
+        flashLegend()
     }
 
     private fun btn(text: String, accent: Boolean = false, onClick: () -> Unit): TextView =
         TextView(this).apply {
             this.text = text
             setTextColor(Color.WHITE)
-            textSize = 11.5f
+            textSize = 10f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             maxLines = 1
-            background = bg(if (accent) 0xFF8B3DFF.toInt() else 0x33FFFFFF, 18)
-            layoutParams = LinearLayout.LayoutParams(dpi(78), dpi(38)).apply { marginStart = dpi(6) }
+            background = bg(if (accent) 0xFF8B3DFF.toInt() else 0xFF1E1E1E.toInt(), 15)
+            layoutParams = LinearLayout.LayoutParams(dpi(62), dpi(30)).apply { marginStart = dpi(6) }
             setOnClickListener { onClick() }
         }
 
     private fun hint(text: String): TextView = TextView(this).apply {
         this.text = text
-        setTextColor(0xFFFFD27A.toInt())
-        textSize = 12f
+        setTextColor(0xFFB892FF.toInt())
+        textSize = 10f
         maxLines = 1
         setPadding(dpi(10), 0, dpi(4), 0)
     }
@@ -507,12 +551,7 @@ class OverlayService : Service() {
         if (editing) {
             val sid = selectedId
             if (sid != null) {
-                val selected = list.firstOrNull { it.id == sid }
-                p.addView(hint(if (selected?.type == MapType.STICK) "Geser analog ke sudut yang diinginkan" else "Geser untuk pindah"))
-                if (selected?.type == MapType.STICK || selected?.type == MapType.LOOK) {
-                    p.addView(btn("Ukuran −") { resizeSelected(-0.02f) })
-                    p.addView(btn("Ukuran +") { resizeSelected(0.02f) })
-                }
+                p.addView(hint("Geser untuk pindah"))
                 p.addView(btn("Nama") { namingId = sid; refreshPanel() })
                 p.addView(btn("Hapus") { list.removeAll { it.id == sid }; select(null); persist() })
                 p.addView(btn("Selesai") { select(null) })
@@ -529,8 +568,10 @@ class OverlayService : Service() {
                 p.addView(btn("Reset") { list.clear(); persist() })
             }
         }
-        p.addView(btn(if (showMarkers) "Tombol On" else "Tombol Off") { toggleMarkers() })
-        p.addView(btn(if (showLegend) "Info On" else "Info Off") { toggleLegend() })
+        p.addView(btn("Tombol", showMarkers) { toggleMarkers() })
+        p.addView(btn("Analog", showAnalog) { toggleAnalog() })
+        p.addView(btn("Info", showLegend) { toggleLegend() })
+        p.addView(btn("Uji", diagOn) { toggleDiag() })
         p.addView(btn("Sembunyi") { setHidden(true) })
         p.addView(btn("Tutup") { stopSelf() })
     }
@@ -561,6 +602,7 @@ class OverlayService : Service() {
             layer?.selectedId = null
             cancelDraft()
             persist()
+            flashLegend()
         }
         refreshPanel()
         layer?.invalidate()
@@ -569,23 +611,8 @@ class OverlayService : Service() {
     private fun setHidden(h: Boolean) {
         if (h && editing) toggleEdit()
         hidden = h
-        val v = if (h) View.GONE else View.VISIBLE
-        root?.visibility = v
-        layer?.visibility = v
-        cursorLayer?.visibility = v
-        statsView?.visibility = v
+        applyVisibility()
         getSystemService(NotificationManager::class.java).notify(1, notif())
-    }
-
-    private fun resizeSelected(delta: Float) {
-        val id = selectedId ?: return
-        list = list.map {
-            if (it.id == id && (it.type == MapType.STICK || it.type == MapType.LOOK)) {
-                it.copy(radius = (it.radius + delta).coerceIn(0.06f, 0.32f))
-            } else it
-        }.toMutableList()
-        persist()
-        refreshPanel()
     }
 
     private fun select(id: String?) {
@@ -610,12 +637,70 @@ class OverlayService : Service() {
         refreshPanel()
     }
 
-    private fun toggleLegend() {
-        showLegend = !showLegend
-        Store.setShowLegend(this, showLegend)
-        layer?.showLegend = showLegend
+    private fun toggleAnalog() {
+        showAnalog = !showAnalog
+        Store.setShowAnalog(this, showAnalog)
+        layer?.showAnalog = showAnalog
         layer?.invalidate()
         refreshPanel()
+    }
+
+    private fun setLegend(on: Boolean, pin: Boolean) {
+        legendJob?.let { ui.removeCallbacks(it) }
+        legendJob = null
+        showLegend = on
+        legendPinned = on && pin
+        layer?.showLegend = on
+        layer?.invalidate()
+        refreshPanel()
+        if (on && !pin) {
+            val r = Runnable { if (!legendPinned) setLegend(false, false) }
+            legendJob = r
+            ui.postDelayed(r, 8000)
+        }
+    }
+
+    private fun toggleLegend() = setLegend(!showLegend, true)
+
+    private fun flashLegend() = setLegend(true, false)
+
+    private fun toggleDiag() {
+        diagOn = !diagOn
+        if (diagOn) diagTick() else {
+            layer?.diag = emptyList()
+            layer?.invalidate()
+        }
+        refreshPanel()
+    }
+
+    private fun diagTick() {
+        if (!diagOn) return
+        fun f(v: Float) = String.format("%.1f", v)
+        layer?.diag = listOf(
+            "Fokus input: " + (if (Bus.catcherFocus) "Ya" else "Tidak"),
+            "Game aktif: " + (if (Bus.gameFg) "Ya" else "Tidak"),
+            "L: ${f(Bus.dbgAx)}, ${f(Bus.dbgAy)}",
+            "R: ${f(Bus.dbgRx)}, ${f(Bus.dbgRy)}",
+            "Hat: ${f(Bus.dbgHx)}, ${f(Bus.dbgHy)}",
+            "Tombol: ${Bus.lastKey}"
+        )
+        layer?.invalidate()
+        ui.postDelayed({ diagTick() }, 300)
+    }
+
+    private fun applyVisibility() {
+        val v = if (hidden || !Bus.gameFg) View.GONE else View.VISIBLE
+        root?.visibility = v
+        layer?.visibility = v
+        cursorLayer?.visibility = v
+        val ic = inputCatcher
+        val lp2 = icLp
+        if (ic != null && lp2 != null) {
+            val base = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
+            lp2.flags = if (Bus.gameFg) base else base or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            runCatching { wm.updateViewLayout(ic, lp2) }
+            if (Bus.gameFg) ic.requestFocus()
+        }
     }
 
     private fun onLayerTap(fx: Float, fy: Float, w: Int, h: Int) {
@@ -679,8 +764,8 @@ class OverlayService : Service() {
         val iv = (if (kind == 1) padArrow else mouseArrow) ?: return
         val show = vis && (kind == 1 || Store.mouseArrow(this))
         iv.visibility = if (show) View.VISIBLE else View.GONE
-        iv.translationX = x - iv.width / 2f
-        iv.translationY = y - iv.height / 2f
+        iv.translationX = x
+        iv.translationY = y
     }
 
     private fun persist() {
@@ -696,6 +781,8 @@ class OverlayService : Service() {
         Bus.mappings = list.toList()
         Bus.playing = !editing
         Bus.active = true
+        Bus.gamePkg = pkg
+        Bus.gameFg = true
         layer?.items = list.toList()
         layer?.invalidate()
     }
@@ -711,15 +798,17 @@ class OverlayService : Service() {
         Bus.bindListener = null
         Bus.cursorUi = null
         Bus.refresh = null
+        Bus.onFg = null
+        diagOn = false
+        ui.removeCallbacksAndMessages(null)
         Bus.mappings = emptyList()
         runCatching { layer?.let { wm.removeView(it) } }
-        statsHandler.removeCallbacks(statsTick)
-        runCatching { statsView?.let { wm.removeView(it) } }
+        runCatching { inputCatcher?.let { wm.removeView(it) } }
+        inputCatcher = null
         runCatching { cursorLayer?.let { wm.removeView(it) } }
         runCatching { root?.let { wm.removeView(it) } }
         layer = null
         cursorLayer = null
-        statsView = null
         mouseArrow = null
         padArrow = null
         root = null

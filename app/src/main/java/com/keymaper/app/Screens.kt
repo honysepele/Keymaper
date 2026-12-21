@@ -71,6 +71,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -117,7 +118,7 @@ fun loadApps(c: Context): List<AppItem> {
         .distinctBy { it.activityInfo.packageName }
         .map { r ->
             val ai = r.activityInfo.applicationInfo
-            val game = ai.category == ApplicationInfo.CATEGORY_GAME ||
+            val game = (Build.VERSION.SDK_INT >= 26 && ai.category == ApplicationInfo.CATEGORY_GAME) ||
                 (ai.flags and ApplicationInfo.FLAG_IS_GAME) != 0
             AppItem(
                 r.activityInfo.packageName,
@@ -165,7 +166,7 @@ fun NavBar(tab: Int, onTab: (Int) -> Unit, modifier: Modifier) {
             .navigationBarsPadding()
             .padding(bottom = 14.dp)
             .glass(RoundedCornerShape(32.dp))
-            .background(Color(0x66140A2B))
+            .background(Color(0xFF0E0E0E))
             .padding(6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -180,14 +181,14 @@ fun NavItem(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector
     Row(
         Modifier
             .clip(shape)
-            .background(if (sel) Brush.linearGradient(listOf(Purple, Color(0xFF5E2BD9))) else Brush.linearGradient(listOf(Color.Transparent, Color.Transparent)))
+            .background(if (sel) SolidColor(Purple) else SolidColor(Color.Transparent))
             .clickable(onClick = onClick)
             .padding(horizontal = 22.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Icon(icon, null, tint = if (sel) Color.White else Color(0xAAFFFFFF), modifier = Modifier.size(20.dp))
-        Text(label, color = if (sel) Color.White else Color(0xAAFFFFFF), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = if (sel) Color.White else Color(0xAAFFFFFF), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -196,12 +197,12 @@ fun PillButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit)
     Box(
         modifier
             .clip(RoundedCornerShape(22.dp))
-            .background(Brush.linearGradient(listOf(Purple, Color(0xFF5E2BD9))))
+            .background(SolidColor(Purple))
             .clickable(onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(text, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text(text, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -221,11 +222,11 @@ fun HomeScreen(tick: Int, goSettings: () -> Unit) {
                 .padding(horizontal = 20.dp)
         ) {
             Row(Modifier.padding(top = 18.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                Image(painterResource(R.drawable.logo), null, Modifier.size(52.dp))
+                Image(painterResource(R.drawable.logo), null, Modifier.size(40.dp))
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text("Keymaper", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                    Text("Mapping gamepad, keyboard, mouse", color = Color(0x99FFFFFF), fontSize = 13.sp)
+                    Text("Keymaper", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text("Mapping gamepad, keyboard, mouse", color = Color(0x99FFFFFF), fontSize = 11.sp)
                 }
             }
             if (!ready) {
@@ -239,13 +240,13 @@ fun HomeScreen(tick: Int, goSettings: () -> Unit) {
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text("Izin belum lengkap", color = Color.White, fontWeight = FontWeight.SemiBold)
-                        Text("Aktifkan overlay dan aksesibilitas di Pengaturan", color = Color(0x99FFFFFF), fontSize = 12.sp)
+                        Text("Aktifkan overlay dan aksesibilitas di Pengaturan", color = Color(0x99FFFFFF), fontSize = 10.sp)
                     }
                     PillButton("Atur") { goSettings() }
                 }
                 Spacer(Modifier.height(16.dp))
             }
-            Text("Game Saya", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text("Game Saya", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(12.dp))
             if (games.isEmpty()) {
                 Column(
@@ -255,9 +256,9 @@ fun HomeScreen(tick: Int, goSettings: () -> Unit) {
                         .padding(28.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("Belum ada game", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Belum ada game", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(6.dp))
-                    Text("Tambahkan game dari HP kamu untuk mulai mapping tombol.", color = Color(0x99FFFFFF), fontSize = 13.sp, textAlign = TextAlign.Center)
+                    Text("Tambahkan game dari HP kamu untuk mulai mapping tombol.", color = Color(0x99FFFFFF), fontSize = 11.sp, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(16.dp))
                     PillButton("Tambah Game") { showAdd = true }
                 }
@@ -288,14 +289,14 @@ fun HomeScreen(tick: Int, goSettings: () -> Unit) {
                     .navigationBarsPadding()
                     .padding(end = 20.dp, bottom = 100.dp)
                     .clip(RoundedCornerShape(28.dp))
-                    .background(Brush.linearGradient(listOf(Purple, Color(0xFF5E2BD9))))
+                    .background(SolidColor(Purple))
                     .clickable { showAdd = true }
                     .padding(horizontal = 20.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(Icons.Rounded.Add, null, tint = Color.White)
-                Text("Tambah Game", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text("Tambah Game", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
             }
         }
     }
@@ -312,12 +313,12 @@ fun HomeScreen(tick: Int, goSettings: () -> Unit) {
             Column(
                 Modifier
                     .glass(RoundedCornerShape(28.dp))
-                    .background(Color(0xF0140A2B))
+                    .background(Color(0xFF0E0E0E))
                     .padding(22.dp)
             ) {
-                Text("Hapus ${g.name}?", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text("Hapus ${g.name}?", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 Spacer(Modifier.height(6.dp))
-                Text("Game dihapus dari daftar. Mapping tombol tetap tersimpan.", color = Color(0x99FFFFFF), fontSize = 13.sp)
+                Text("Game dihapus dari daftar. Mapping tombol tetap tersimpan.", color = Color(0x99FFFFFF), fontSize = 11.sp)
                 Spacer(Modifier.height(18.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(
@@ -326,7 +327,7 @@ fun HomeScreen(tick: Int, goSettings: () -> Unit) {
                             .background(Color(0x22FFFFFF))
                             .clickable { del = null }
                             .padding(horizontal = 18.dp, vertical = 10.dp)
-                    ) { Text("Batal", color = Color.White, fontSize = 13.sp) }
+                    ) { Text("Batal", color = Color.White, fontSize = 11.sp) }
                     PillButton("Hapus") {
                         games = games.filter { it.pkg != g.pkg }
                         Store.saveGames(ctx, games)
@@ -362,17 +363,17 @@ fun GameCard(g: Game, onPlay: () -> Unit, onDelete: () -> Unit) {
                 Box(Modifier.size(68.dp).clip(RoundedCornerShape(18.dp)).background(Color(0x22FFFFFF)))
             }
             Spacer(Modifier.height(10.dp))
-            Text(g.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(g.name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(10.dp))
             Row(
                 Modifier
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Brush.linearGradient(listOf(Purple, Color(0xFF5E2BD9))))
+                    .background(SolidColor(Purple))
                     .padding(horizontal = 16.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                Text("Main", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text("Main", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
             }
         }
         IconButton(onClick = onDelete, modifier = Modifier.align(Alignment.TopEnd).size(36.dp)) {
@@ -395,11 +396,11 @@ fun AddGameDialog(existing: Set<String>, onDismiss: () -> Unit, onAdd: (AppItem)
                 .fillMaxWidth(0.92f)
                 .fillMaxHeight(0.8f)
                 .glass(RoundedCornerShape(30.dp))
-                .background(Color(0xF2140A2B))
+                .background(Color(0xFF0E0E0E))
                 .padding(18.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Tambah Game", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("Tambah Game", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, null, tint = Color.White) }
             }
             TextField(
@@ -437,11 +438,11 @@ fun AddGameDialog(existing: Set<String>, onDismiss: () -> Unit, onAdd: (AppItem)
                         Image(a.icon, null, Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)))
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(a.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(a.pkg, color = Color(0x77FFFFFF), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(a.name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(a.pkg, color = Color(0x77FFFFFF), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        if (added) Text("Ditambahkan", color = Color(0x77FFFFFF), fontSize = 11.sp)
-                        else if (a.isGame) Text("Game", color = PurpleSoft, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        if (added) Text("Ditambahkan", color = Color(0x77FFFFFF), fontSize = 10.sp)
+                        else if (a.isGame) Text("Game", color = PurpleSoft, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -462,15 +463,15 @@ fun SettingCard(title: String, desc: String, ok: Boolean, action: String, onClic
             Modifier
                 .size(10.dp)
                 .clip(CircleShape)
-                .background(if (ok) Color(0xFF3DDC84) else Color(0xFFFF5A5F))
+                .background(if (ok) Purple else Color(0xFF8A8A8A))
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-            Text(desc, color = Color(0x99FFFFFF), fontSize = 12.sp)
+            Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Text(desc, color = Color(0x99FFFFFF), fontSize = 10.sp)
         }
         if (!ok) PillButton(action, onClick = onClick)
-        else Text("Aktif", color = Color(0xFF3DDC84), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        else Text("Aktif", color = Purple, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -484,6 +485,7 @@ fun SettingsScreen(tick: Int) {
     var size by remember { mutableFloatStateOf(Store.size(ctx)) }
     var rev by remember { mutableIntStateOf(0) }
     var mouseOn by remember { mutableStateOf(Store.mouseArrow(ctx)) }
+    var focusOn by remember { mutableStateOf(Store.focusInput(ctx)) }
     var csize by remember { mutableFloatStateOf(Store.cursorSize(ctx)) }
     var cspeed by remember { mutableFloatStateOf(Store.cursorSpeed(ctx)) }
     val pickers = (0..1).map { kind ->
@@ -511,7 +513,7 @@ fun SettingsScreen(tick: Int) {
             .padding(bottom = 130.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("Pengaturan", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 18.dp, bottom = 4.dp))
+        Text("Pengaturan", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 18.dp, bottom = 4.dp))
         SettingCard("Tampil di atas aplikasi lain", "Wajib untuk overlay tombol mapping", o, "Buka") {
             ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")))
         }
@@ -524,19 +526,29 @@ fun SettingsScreen(tick: Int) {
             }
         }
         Column(Modifier.fillMaxWidth().glass().padding(18.dp)) {
-            Text("Tampilan Overlay", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            Text("Tampilan Overlay", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             Spacer(Modifier.height(10.dp))
-            Text("Transparansi tombol", color = Color(0x99FFFFFF), fontSize = 12.sp)
+            Text("Transparansi tombol", color = Color(0x99FFFFFF), fontSize = 10.sp)
             Slider(opacity, { opacity = it }, valueRange = 0.2f..1f, colors = sliderColors, onValueChangeFinished = { Store.setOpacity(ctx, opacity); Bus.refresh?.invoke() })
-            Text("Ukuran tombol", color = Color(0x99FFFFFF), fontSize = 12.sp)
+            Text("Ukuran tombol", color = Color(0x99FFFFFF), fontSize = 10.sp)
             Slider(size, { size = it }, valueRange = 16f..44f, colors = sliderColors, onValueChangeFinished = { Store.setSize(ctx, size); Bus.refresh?.invoke() })
         }
+        Row(Modifier.fillMaxWidth().glass().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Input analog dan D-pad", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text("Wajib agar analog dan D-pad terbaca di Android 7 sampai 13. Jika game berhenti saat dibuka, matikan. Berlaku saat game dibuka lagi.", color = Color(0x99FFFFFF), fontSize = 10.sp)
+            }
+            Switch(
+                focusOn, { focusOn = it; Store.setFocusInput(ctx, it) },
+                colors = SwitchDefaults.colors(checkedTrackColor = Purple, checkedThumbColor = Color.White)
+            )
+        }
         Column(Modifier.fillMaxWidth().glass().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Panah Kursor", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            Text("Panah Kursor", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Tampilkan panah mouse", color = Color.White, fontSize = 14.sp)
-                    Text("Panah custom mengikuti mouse fisik", color = Color(0x99FFFFFF), fontSize = 12.sp)
+                    Text("Tampilkan panah mouse", color = Color.White, fontSize = 12.sp)
+                    Text("Panah custom mengikuti mouse fisik", color = Color(0x99FFFFFF), fontSize = 10.sp)
                 }
                 Switch(
                     mouseOn, { mouseOn = it; Store.setMouseArrow(ctx, it) },
@@ -555,26 +567,26 @@ fun SettingsScreen(tick: Int) {
                 rev++
                 Bus.refresh?.invoke()
             }
-            Text("Ukuran panah", color = Color(0x99FFFFFF), fontSize = 12.sp)
+            Text("Ukuran panah", color = Color(0x99FFFFFF), fontSize = 10.sp)
             Slider(csize, { csize = it }, valueRange = 20f..96f, colors = sliderColors, onValueChangeFinished = { Store.setCursorSize(ctx, csize); Bus.refresh?.invoke() })
-            Text("Kecepatan panah gamepad", color = Color(0x99FFFFFF), fontSize = 12.sp)
+            Text("Kecepatan panah gamepad", color = Color(0x99FFFFFF), fontSize = 10.sp)
             Slider(cspeed, { cspeed = it }, valueRange = 2f..20f, colors = sliderColors, onValueChangeFinished = { Store.setCursorSpeed(ctx, cspeed) })
         }
         Column(Modifier.fillMaxWidth().glass().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Cara Pakai", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            Text("Cara Pakai", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             listOf(
                 "1. Aktifkan izin overlay dan aksesibilitas.",
                 "2. Tambah game di Home lalu tekan Main.",
                 "3. Ketuk gelembung ikon di game, pilih Edit.",
                 "4. Pilih +Tombol, ketuk posisi di layar, lalu tekan tombol keyboard, gamepad atau klik mouse.",
                 "   Setelah itu pilih fungsi tombol (Serang, Lompat, dst). Seret tombol untuk memindah, ketuk tombol untuk Nama atau Hapus.",
-                "   Info menampilkan daftar keterangan fungsi. Tombol Off menyembunyikan tombol tanpa menghentikan mapping.",
+                "   Tombol, Analog, Info menampilkan atau menyembunyikan tombol, lingkaran analog, dan daftar keterangan (muncul 8 detik setelah Main). Uji menampilkan nilai analog dan D-pad langsung.",
                 "5. +Stick untuk analog kiri, WASD, D-pad. +Look untuk analog kanan dan gerak mouse.",
-                "6. +Panah: tombol untuk menampilkan atau menyembunyikan panah gamepad. Geser dengan analog kiri atau D-pad. +Klik: tombol yang mengetuk di posisi panah.",
+                "6. Panah gamepad: tekan D-pad Atas dan Bawah bersamaan (atau Atas lalu Bawah cepat) untuk menampilkan atau menyembunyikan. Geser dengan analog kiri atau D-pad. Klik: tombol A atau +Klik. +Panah adalah tombol pengganti kombo.",
                 "7. Tekan Main untuk mulai. Sembunyi menyembunyikan overlay, mapping tetap jalan. Tutup menghentikan semuanya."
-            ).forEach { Text(it, color = Color(0xAAFFFFFF), fontSize = 12.sp, lineHeight = 17.sp) }
+            ).forEach { Text(it, color = Color(0xAAFFFFFF), fontSize = 10.sp, lineHeight = 14.sp) }
         }
-        Text("Keymaper v1.0", color = Color(0x55FFFFFF), fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("Keymaper v1.0", color = Color(0x55FFFFFF), fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
@@ -598,8 +610,8 @@ fun CursorRow(title: String, kind: Int, rev: Int, onPick: () -> Unit, onReset: (
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontSize = 14.sp)
-            Text("Gambar atau GIF", color = Color(0x99FFFFFF), fontSize = 12.sp)
+            Text(title, color = Color.White, fontSize = 12.sp)
+            Text("Gambar atau GIF", color = Color(0x99FFFFFF), fontSize = 10.sp)
         }
         PillButton("Pilih", onClick = onPick)
         Spacer(Modifier.width(6.dp))
@@ -609,6 +621,6 @@ fun CursorRow(title: String, kind: Int, rev: Int, onPick: () -> Unit, onReset: (
                 .background(Color(0x22FFFFFF))
                 .clickable(onClick = onReset)
                 .padding(horizontal = 14.dp, vertical = 10.dp)
-        ) { Text("Reset", color = Color.White, fontSize = 13.sp) }
+        ) { Text("Reset", color = Color.White, fontSize = 11.sp) }
     }
 }
