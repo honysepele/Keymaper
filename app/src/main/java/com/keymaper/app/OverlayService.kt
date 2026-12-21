@@ -17,6 +17,8 @@ import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
@@ -218,6 +220,15 @@ class OverlayService : Service() {
     private var cursorLayer: FrameLayout? = null
     private var mouseArrow: ImageView? = null
     private var padArrow: ImageView? = null
+    private var statsView: TextView? = null
+    private val statsHandler = Handler(Looper.getMainLooper())
+    private val statsTick = object : Runnable {
+        override fun run() {
+            val hz = runCatching { wm.defaultDisplay.refreshRate }.getOrDefault(0f)
+            statsView?.text = if (hz > 0f) "Layar ${hz.toInt()} Hz" else "Refresh layar"
+            statsHandler.postDelayed(this, 1500)
+        }
+    }
     private lateinit var lp: WindowManager.LayoutParams
     private lateinit var layerLp: WindowManager.LayoutParams
     private var pkg = ""
@@ -345,6 +356,31 @@ class OverlayService : Service() {
                 }
             }
         )
+        val stats = TextView(this).apply {
+            text = "Layar -- Hz"
+            setTextColor(Color.WHITE)
+            textSize = 10.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dpi(10), dpi(6), dpi(10), dpi(6))
+            background = bg(0xB8140A2B.toInt(), 14)
+        }
+        statsView = stats
+        wm.addView(
+            stats,
+            WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                type, layerFlags(false), PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.END
+                x = dpi(10)
+                y = dpi(42)
+                if (Build.VERSION.SDK_INT >= 28) {
+                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                }
+            }
+        )
+        statsHandler.post(statsTick)
         Bus.cursorUi = { kind, x, y, vis -> moveCursor(kind, x, y, vis) }
         Bus.refresh = {
             applyCursors()
@@ -493,7 +529,7 @@ class OverlayService : Service() {
                 p.addView(btn("Reset") { list.clear(); persist() })
             }
         }
-        p.addView(btn(if (showMarkers) "Label On" else "Label Off") { toggleMarkers() })
+        p.addView(btn(if (showMarkers) "Tombol On" else "Tombol Off") { toggleMarkers() })
         p.addView(btn(if (showLegend) "Info On" else "Info Off") { toggleLegend() })
         p.addView(btn("Sembunyi") { setHidden(true) })
         p.addView(btn("Tutup") { stopSelf() })
@@ -537,6 +573,7 @@ class OverlayService : Service() {
         root?.visibility = v
         layer?.visibility = v
         cursorLayer?.visibility = v
+        statsView?.visibility = v
         getSystemService(NotificationManager::class.java).notify(1, notif())
     }
 
@@ -642,8 +679,8 @@ class OverlayService : Service() {
         val iv = (if (kind == 1) padArrow else mouseArrow) ?: return
         val show = vis && (kind == 1 || Store.mouseArrow(this))
         iv.visibility = if (show) View.VISIBLE else View.GONE
-        iv.translationX = x
-        iv.translationY = y
+        iv.translationX = x - iv.width / 2f
+        iv.translationY = y - iv.height / 2f
     }
 
     private fun persist() {
@@ -676,10 +713,13 @@ class OverlayService : Service() {
         Bus.refresh = null
         Bus.mappings = emptyList()
         runCatching { layer?.let { wm.removeView(it) } }
+        statsHandler.removeCallbacks(statsTick)
+        runCatching { statsView?.let { wm.removeView(it) } }
         runCatching { cursorLayer?.let { wm.removeView(it) } }
         runCatching { root?.let { wm.removeView(it) } }
         layer = null
         cursorLayer = null
+        statsView = null
         mouseArrow = null
         padArrow = null
         root = null
