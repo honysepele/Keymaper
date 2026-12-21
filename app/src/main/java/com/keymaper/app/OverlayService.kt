@@ -243,7 +243,7 @@ class InputCatcher(c: Context) : FrameLayout(c) {
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         val s = Bus.service
-        if (s != null && s.feedKey(e.keyCode, e.action == KeyEvent.ACTION_DOWN)) return true
+        if (s != null && s.feedKey(e)) return true
         if (e.keyCode == KeyEvent.KEYCODE_BACK) {
             if (e.action == KeyEvent.ACTION_UP) s?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
             return true
