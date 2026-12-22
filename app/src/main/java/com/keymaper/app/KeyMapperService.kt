@@ -73,6 +73,7 @@ class KeyMapperService : AccessibilityService() {
     private var lookDx = 0f
     private var lookDy = 0f
     private var lastLook = 0L
+    private var lastScroll = 0L
 
     private val dpadKeys = setOf(
         KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
@@ -282,8 +283,6 @@ class KeyMapperService : AccessibilityService() {
     private fun handle(code: Int, isDown: Boolean): Boolean {
         syncState()
         if (isDown) Bus.lastKey = keyLabel(code)
-        if (code in dpadKeys) {
-        }
         val bl = Bus.bindListener
         if (bl != null) {
             if (isDown) bl(code)
@@ -312,10 +311,6 @@ class KeyMapperService : AccessibilityService() {
             if (isDown) {
                 if (down.add(code)) swipe(cx, cy, cx, cy, 30)
             } else down.remove(code)
-            return true
-        }
-        if (padOn && code in dpadKeys) {
-            if (isDown) down.add(code) else down.remove(code)
             return true
         }
         val hits = list.filter { it.key == code && (it.type == MapType.TAP || it.type == MapType.HOLD) }
@@ -356,10 +351,10 @@ class KeyMapperService : AccessibilityService() {
     private fun stickVec(): Pair<Float, Float> {
         var x = if (padOn) 0f else ax
         var y = if (padOn) 0f else ay
-        if (KeyEvent.KEYCODE_A in down || (!padOn && KeyEvent.KEYCODE_DPAD_LEFT in down)) x -= 1f
-        if (KeyEvent.KEYCODE_D in down || (!padOn && KeyEvent.KEYCODE_DPAD_RIGHT in down)) x += 1f
-        if (KeyEvent.KEYCODE_W in down || (!padOn && KeyEvent.KEYCODE_DPAD_UP in down)) y -= 1f
-        if (KeyEvent.KEYCODE_S in down || (!padOn && KeyEvent.KEYCODE_DPAD_DOWN in down)) y += 1f
+        if (KeyEvent.KEYCODE_A in down) x -= 1f
+        if (KeyEvent.KEYCODE_D in down) x += 1f
+        if (KeyEvent.KEYCODE_W in down) y -= 1f
+        if (KeyEvent.KEYCODE_S in down) y += 1f
         val l = hypot(x, y)
         if (l > 1f) {
             x /= l
@@ -670,7 +665,31 @@ class KeyMapperService : AccessibilityService() {
             bindAxisY = 0
         }
         if (Bus.mappings.any { it.type == MapType.STICK }) updateStick()
-        updateLook()
+        if (padOn) {
+            scrollWithRightStick()
+        } else {
+            updateLook()
+        }
+    }
+
+    // In arrow/cursor mode, the right stick becomes a scroll wheel.
+    // Throttle the swipe stream so Android and the game can consume each scroll step.
+    private fun scrollWithRightStick() {
+        val value = ry
+        if (abs(value) < 0.25f) return
+        val now = SystemClock.uptimeMillis()
+        if (now - lastScroll < 140L) return
+        val (w, hh) = screen()
+        if (cx.isNaN()) {
+            cx = w / 2f
+            cy = hh / 2f
+        }
+        val distance = (abs(value) * 110f).coerceAtLeast(45f)
+        val direction = if (value < 0f) 1f else -1f
+        val x = cx.coerceIn(1f, w - 2f)
+        val y = cy.coerceIn(60f, hh - 60f)
+        swipe(x, y, x, (y + direction * distance).coerceIn(1f, hh - 1f), 180)
+        lastScroll = now
     }
 
     private fun mouse(e: MotionEvent) {
