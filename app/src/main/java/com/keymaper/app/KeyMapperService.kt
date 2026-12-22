@@ -379,7 +379,7 @@ class KeyMapperService : AccessibilityService() {
                         lineTo(targetX, targetY)
                     }
                     val gesture = GestureDescription.Builder()
-                        .addStroke(GestureDescription.StrokeDescription(path, 0, 16))
+                        .addStroke(GestureDescription.StrokeDescription(path, 0, 80))
                         .build()
                     stickDispatching = true
                     val accepted = dispatchGesture(
@@ -442,8 +442,8 @@ class KeyMapperService : AccessibilityService() {
                 if (!finishing) { stickLastX = targetX; stickLastY = targetY }
             }
         }
-        val next = if (previous == null) GestureDescription.StrokeDescription(path, 0, 16, true)
-            else previous.continueStroke(path, 0, 16, !finishing)
+        val next = if (previous == null) GestureDescription.StrokeDescription(path, 0, 50, true)
+            else previous.continueStroke(path, 0, 50, !finishing)
         stickDispatching = true
         val accepted = dispatchGesture(
             GestureDescription.Builder().addStroke(next).build(),
