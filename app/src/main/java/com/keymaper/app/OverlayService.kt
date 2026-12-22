@@ -280,6 +280,7 @@ class OverlayService : Service() {
     private var land = false
     private var editing = false
     private var hidden = false
+    private var panelExpanded = false
     private var pendingType: MapType? = null
     private var draft: Mapping? = null
     private var selectedId: String? = null
@@ -495,8 +496,10 @@ class OverlayService : Service() {
             setPadding(dpi(4), 0, dpi(4), 0)
         }
         panel = pn
+        panelExpanded = getSharedPreferences("keymaper_runtime", MODE_PRIVATE)
+            .getBoolean("panel_expanded", false)
         val host = LimitedScroll(this) { resources.displayMetrics.widthPixels - dpi(90) }.apply {
-            visibility = View.GONE
+            visibility = if (panelExpanded) View.VISIBLE else View.GONE
             isHorizontalScrollBarEnabled = false
             addView(pn)
         }
@@ -543,7 +546,10 @@ class OverlayService : Service() {
                         }
                     }
                     MotionEvent.ACTION_UP -> if (!moved) {
-                        host.visibility = if (host.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                        panelExpanded = host.visibility != View.VISIBLE
+                        host.visibility = if (panelExpanded) View.VISIBLE else View.GONE
+                        getSharedPreferences("keymaper_runtime", MODE_PRIVATE)
+                            .edit().putBoolean("panel_expanded", panelExpanded).apply()
                     }
                 }
                 return true
