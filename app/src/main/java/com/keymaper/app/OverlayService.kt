@@ -294,9 +294,18 @@ class OverlayService : Service() {
     private var icLp: WindowManager.LayoutParams? = null
     private var list = mutableListOf<Mapping>()
     private val inputDeviceListener = object : InputManager.InputDeviceListener {
-        override fun onInputDeviceAdded(deviceId: Int) = updateInputCatcher()
-        override fun onInputDeviceRemoved(deviceId: Int) = updateInputCatcher()
-        override fun onInputDeviceChanged(deviceId: Int) = updateInputCatcher()
+        override fun onInputDeviceAdded(deviceId: Int) = onInputDevicesChanged()
+        override fun onInputDeviceRemoved(deviceId: Int) = onInputDevicesChanged()
+        override fun onInputDeviceChanged(deviceId: Int) = onInputDevicesChanged()
+    }
+
+    private fun onInputDevicesChanged() {
+        if (Build.VERSION.SDK_INT in 24..33 && Bus.gameFg && hasConnectedGamepad() &&
+            !catcherReady && catcherReadyJob == null) {
+            scheduleInputCatcher()
+        } else {
+            updateInputCatcher()
+        }
     }
 
     override fun onCreate() {
