@@ -22,6 +22,7 @@ object Bus {
     @Volatile var active = false
     @Volatile var mappings: List<Mapping> = emptyList()
     @Volatile var bindListener: ((Int) -> Unit)? = null
+    @Volatile var bindStartedAt = 0L
     @Volatile var service: KeyMapperService? = null
     @Volatile var cursorUi: ((Int, Float, Float, Boolean) -> Unit)? = null
     @Volatile var refresh: (() -> Unit)? = null
@@ -225,13 +226,22 @@ class KeyMapperService : AccessibilityService() {
         return keyboard || gamepad
     }
 
+    private fun isSystemKey(code: Int): Boolean = code in setOf(
+        KeyEvent.KEYCODE_HOME,
+        KeyEvent.KEYCODE_POWER,
+        KeyEvent.KEYCODE_VOLUME_UP,
+        KeyEvent.KEYCODE_VOLUME_DOWN,
+        KeyEvent.KEYCODE_VOLUME_MUTE
+    )
+
     private fun processKeyEvent(e: KeyEvent): Boolean {
         val binding = Bus.bindListener
         if (binding != null) {
-            // Mapping requires a press from a physical keyboard or gamepad.
-            // Soft keyboard and virtual devices must never complete a mapping.
-            if (!isPhysicalButtonDevice(e)) return true
-            if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) {
+            // Only fresh physical presses are accepted after the 350 ms arming delay.
+            // Repeated key-down events and system navigation/volume keys are ignored.
+            if (isSystemKey(e.keyCode) || !isPhysicalButtonDevice(e)) return true
+            if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0 &&
+                SystemClock.uptimeMillis() - Bus.bindStartedAt >= 350L) {
                 binding(e.keyCode)
             }
             return true
