@@ -129,6 +129,9 @@ class KeyMapperService : AccessibilityService() {
             cursorJob = null
             down.clear()
             cursorDpadDown.clear()
+            // Never resume a stale stick vector after a temporary focus change.
+            ax = 0f; ay = 0f; rx = 0f; ry = 0f
+            Bus.dbgAx = 0f; Bus.dbgAy = 0f; Bus.dbgRx = 0f; Bus.dbgRy = 0f
             if (padOn) Bus.cursorUi?.invoke(1, cx, cy, false)
         } else {
             if (padOn) setCursor(true)
@@ -159,6 +162,8 @@ class KeyMapperService : AccessibilityService() {
         padOn = false
         down.clear()
         cursorDpadDown.clear()
+        ax = 0f; ay = 0f; rx = 0f; ry = 0f
+        Bus.dbgAx = 0f; Bus.dbgAy = 0f; Bus.dbgRx = 0f; Bus.dbgRy = 0f
     }
 
     private fun screen(): Pair<Int, Int> {
@@ -421,8 +426,8 @@ class KeyMapperService : AccessibilityService() {
                 }
             }
             nextStick = if (previous == null)
-                GestureDescription.StrokeDescription(path, 0, 50, true)
-            else previous.continueStroke(path, 0, 50, !finishing)
+                GestureDescription.StrokeDescription(path, 0, 24, true)
+            else previous.continueStroke(path, 0, 24, !finishing)
             builder.addStroke(nextStick)
         }
 
@@ -481,8 +486,15 @@ class KeyMapperService : AccessibilityService() {
         else if (event.isFromSource(InputDevice.SOURCE_JOYSTICK)) joy(event)
     }
 
-    // A smaller dead zone preserves gentle analog movement without amplifying drift.
-    private fun dz(v: Float) = if (abs(v) < 0.12f) 0f else v
+    // Radial input dead-zone is applied per axis with rescaling. This rejects
+    // controller center noise while preserving the full usable range near the edge.
+    private fun dz(v: Float): Float {
+        val magnitude = abs(v).coerceIn(0f, 1f)
+        val deadZone = 0.18f
+        if (magnitude <= deadZone) return 0f
+        val scaled = ((magnitude - deadZone) / (1f - deadZone)).coerceIn(0f, 1f)
+        return if (v < 0f) -scaled else scaled
+    }
 
     fun feedKey(event: KeyEvent): Boolean = processKeyEvent(event)
 
