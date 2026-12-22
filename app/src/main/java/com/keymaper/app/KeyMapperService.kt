@@ -128,6 +128,7 @@ class KeyMapperService : AccessibilityService() {
             cursorJob?.let { h.removeCallbacks(it) }
             cursorJob = null
             down.clear()
+            cursorDpadDown.clear()
             if (padOn) Bus.cursorUi?.invoke(1, cx, cy, false)
         } else {
             if (padOn) setCursor(true)
@@ -157,6 +158,7 @@ class KeyMapperService : AccessibilityService() {
         if (padOn) Bus.cursorUi?.invoke(1, cx, cy, false)
         padOn = false
         down.clear()
+        cursorDpadDown.clear()
     }
 
     private fun screen(): Pair<Int, Int> {
