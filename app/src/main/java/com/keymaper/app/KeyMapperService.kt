@@ -102,11 +102,36 @@ class KeyMapperService : AccessibilityService() {
         val now = g.isEmpty() || pkg == g
         if (now != Bus.gameFg) {
             Bus.gameFg = now
+            onGameForegroundChanged(now)
             Bus.onFg?.invoke(now)
         }
     }
 
     override fun onInterrupt() {}
+
+    // Preserve the user's cursor-toggle choice while the game is temporarily backgrounded.
+    // Stop pending gestures while away, then restore the cursor and movement on return.
+    fun onGameForegroundChanged(foreground: Boolean) {
+        if (!foreground) {
+            holds.values.forEach { h.removeCallbacks(it) }
+            holds.clear()
+            stickJob?.let { h.removeCallbacks(it) }
+            stickJob = null
+            stickStroke = null
+            stickDispatching = false
+            stickLastX = 0f
+            stickLastY = 0f
+            lookJob?.let { h.removeCallbacks(it) }
+            lookJob = null
+            cursorJob?.let { h.removeCallbacks(it) }
+            cursorJob = null
+            down.clear()
+            if (padOn) Bus.cursorUi?.invoke(1, cx, cy, false)
+        } else {
+            if (padOn) setCursor(true)
+            updateStick()
+        }
+    }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
         stopAll()
@@ -156,7 +181,9 @@ class KeyMapperService : AccessibilityService() {
     }
 
     private fun syncState() {
-        if (padOn && (!Bus.playing || !Bus.gameFg)) setCursor(false)
+        // Backgrounding suspends cursor movement but must not forget that the
+        // user had enabled the gamepad arrow; it is restored on foreground.
+        if (padOn && !Bus.playing) setCursor(false)
     }
 
     private fun setCursor(on: Boolean) {
