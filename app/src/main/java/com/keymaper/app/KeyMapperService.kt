@@ -65,7 +65,6 @@ class KeyMapperService : AccessibilityService() {
     private var hatRight = false
     private var bindAxisX = 0
     private var bindAxisY = 0
-    private val dp = HashSet<Int>()
     private var cx = Float.NaN
     private var cy = 0f
     private var mouseX = Float.NaN
@@ -201,8 +200,8 @@ class KeyMapperService : AccessibilityService() {
     private fun curve(v: Float): Float = (v * abs(v)).coerceIn(-1f, 1f)
 
     private fun cursorVec(): Pair<Float, Float> {
-        var x = curve(ax + hx)
-        var y = curve(ay + hy)
+        var x = curve(ax)
+        var y = curve(ay)
         if (KeyEvent.KEYCODE_DPAD_LEFT in down) x -= 1f
         if (KeyEvent.KEYCODE_DPAD_RIGHT in down) x += 1f
         if (KeyEvent.KEYCODE_DPAD_UP in down) y -= 1f
@@ -246,7 +245,6 @@ class KeyMapperService : AccessibilityService() {
         syncState()
         if (isDown) Bus.lastKey = keyLabel(code)
         if (code in dpadKeys) {
-            if (isDown) dp.add(code) else dp.remove(code)
         }
         val bl = Bus.bindListener
         if (bl != null) {
@@ -318,8 +316,8 @@ class KeyMapperService : AccessibilityService() {
     }
 
     private fun stickVec(): Pair<Float, Float> {
-        var x = if (padOn) 0f else ax + hx
-        var y = if (padOn) 0f else ay + hy
+        var x = if (padOn) 0f else ax
+        var y = if (padOn) 0f else ay
         if (KeyEvent.KEYCODE_A in down || (!padOn && KeyEvent.KEYCODE_DPAD_LEFT in down)) x -= 1f
         if (KeyEvent.KEYCODE_D in down || (!padOn && KeyEvent.KEYCODE_DPAD_RIGHT in down)) x += 1f
         if (KeyEvent.KEYCODE_W in down || (!padOn && KeyEvent.KEYCODE_DPAD_UP in down)) y -= 1f
@@ -440,26 +438,48 @@ class KeyMapperService : AccessibilityService() {
 
     private fun updateLook() {
         if (rx == 0f && ry == 0f) {
-            lookJob?.let { h.removeCallbacks(it) }
             lookJob = null
             return
         }
         if (lookJob != null) return
-        val r = object : Runnable {
+        val task = object : Runnable {
             override fun run() {
+                if (lookJob !== this) return
+                val x = rx
+                val y = ry
                 val m = Bus.mappings.firstOrNull { it.type == MapType.LOOK }
-                if ((rx == 0f && ry == 0f) || m == null) {
+                if ((x == 0f && y == 0f) || m == null) {
                     lookJob = null
                     return
                 }
                 val (w, hh) = screen()
                 val rad = m.radius * min(w, hh)
-                swipe(m.x * w, m.y * hh, m.x * w + rx * rad, m.y * hh + ry * rad, 60)
-                h.postDelayed(this, 70)
+                val path = Path().apply {
+                    moveTo(m.x * w, m.y * hh)
+                    lineTo(m.x * w + x * rad, m.y * hh + y * rad)
+                }
+                val gesture = GestureDescription.Builder()
+                    .addStroke(GestureDescription.StrokeDescription(path, 0, 60))
+                    .build()
+                val accepted = dispatchGesture(
+                    gesture,
+                    object : GestureResultCallback() {
+                        override fun onCompleted(gestureDescription: GestureDescription?) {
+                            if (lookJob !== this@object) return
+                            if (rx != 0f || ry != 0f) h.post(this@task) else lookJob = null
+                        }
+
+                        override fun onCancelled(gestureDescription: GestureDescription?) {
+                            if (lookJob === this@task) lookJob = null
+                        }
+                    },
+                    h
+                )
+                if (!accepted && lookJob === this) lookJob = null
             }
         }
-        lookJob = r
-        h.post(r)
+        lookJob = task
+        h.post(task)
     }
 
     override fun onMotionEvent(event: MotionEvent) {
@@ -491,8 +511,8 @@ class KeyMapperService : AccessibilityService() {
             if (negative && !wasNegative) binding(negativeCode)
             if (positive && !wasPositive) binding(positiveCode)
         } else {
-            if (negative) dp.add(negativeCode) else dp.remove(negativeCode)
-            if (positive) dp.add(positiveCode) else dp.remove(positiveCode)
+            if (negative) down.add(negativeCode) else down.remove(negativeCode)
+            if (positive) down.add(positiveCode) else down.remove(positiveCode)
         }
         if (horizontal) {
             hatLeft = negative
