@@ -42,6 +42,7 @@ object Bus {
 class KeyMapperService : AccessibilityService() {
     private val h = Handler(Looper.getMainLooper())
     private val down = HashSet<Int>()
+    private val cursorDpadDown = HashSet<Int>()
     private val holds = HashMap<Int, Runnable>()
     private var buttons = 0
     private var ax = 0f
@@ -80,7 +81,7 @@ class KeyMapperService : AccessibilityService() {
         KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT
     )
     private val clickDefaults = setOf(KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER)
-    private val stickKeys = dpadKeys + setOf(
+    private val stickKeys = setOf(
         KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_D
     )
 
@@ -190,6 +191,7 @@ class KeyMapperService : AccessibilityService() {
     private fun setCursor(on: Boolean) {
         padOn = on
         down.removeAll(dpadKeys)
+        cursorDpadDown.clear()
         if (on) {
             val (w, hh) = screen()
             if (cx.isNaN()) {
@@ -231,10 +233,10 @@ class KeyMapperService : AccessibilityService() {
     private fun cursorVec(): Pair<Float, Float> {
         var x = curve(ax)
         var y = curve(ay)
-        if (KeyEvent.KEYCODE_DPAD_LEFT in down) x -= 1f
-        if (KeyEvent.KEYCODE_DPAD_RIGHT in down) x += 1f
-        if (KeyEvent.KEYCODE_DPAD_UP in down) y -= 1f
-        if (KeyEvent.KEYCODE_DPAD_DOWN in down) y += 1f
+        if (KeyEvent.KEYCODE_DPAD_LEFT in cursorDpadDown) x -= 1f
+        if (KeyEvent.KEYCODE_DPAD_RIGHT in cursorDpadDown) x += 1f
+        if (KeyEvent.KEYCODE_DPAD_UP in cursorDpadDown) y -= 1f
+        if (KeyEvent.KEYCODE_DPAD_DOWN in cursorDpadDown) y += 1f
         val l = hypot(x, y)
         if (l > 1f) {
             x /= l
@@ -290,6 +292,10 @@ class KeyMapperService : AccessibilityService() {
         }
         if (!Bus.playing || !Bus.gameFg) return false
         val list = Bus.mappings
+        val cursorDpad = padOn && code in dpadKeys
+        if (cursorDpad) {
+            if (isDown) cursorDpadDown.add(code) else cursorDpadDown.remove(code)
+        }
         if (code == KeyEvent.KEYCODE_BUTTON_SELECT) {
             if (isDown && down.add(code)) setCursor(!padOn)
             if (!isDown) down.remove(code)
@@ -315,7 +321,7 @@ class KeyMapperService : AccessibilityService() {
         }
         val hits = list.filter { it.key == code && (it.type == MapType.TAP || it.type == MapType.HOLD) }
         val stick = code in stickKeys && list.any { it.type == MapType.STICK }
-        if (hits.isEmpty() && !stick) return false
+        if (hits.isEmpty() && !stick) return cursorDpad
         if (isDown) {
             if (down.add(code)) {
                 hits.forEach { press(it) }
