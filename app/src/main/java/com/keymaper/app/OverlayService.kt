@@ -509,7 +509,7 @@ class OverlayService : Service() {
         })
         wm.addView(r, lp)
         refreshPanel()
-        flashLegend()
+        applyVisibility()
     }
 
     private fun btn(text: String, accent: Boolean = false, onClick: () -> Unit): TextView =
@@ -651,7 +651,7 @@ class OverlayService : Service() {
             layer?.selectedId = null
             cancelDraft()
             persist()
-            flashLegend()
+            setLegend(false, false)
         }
         refreshPanel()
         layer?.invalidate()
@@ -711,8 +711,6 @@ class OverlayService : Service() {
 
     private fun toggleLegend() = setLegend(!showLegend, true)
 
-    private fun flashLegend() = setLegend(true, false)
-
     private fun toggleDiag() {
         diagOn = !diagOn
         if (diagOn) diagTick() else {
@@ -738,10 +736,10 @@ class OverlayService : Service() {
     }
 
     private fun applyVisibility() {
-        val v = if (hidden || !Bus.gameFg) View.GONE else View.VISIBLE
-        root?.visibility = v
-        layer?.visibility = v
-        cursorLayer?.visibility = v
+        root?.visibility = if (hidden) View.GONE else View.VISIBLE
+        val gameVisible = !hidden && Bus.gameFg
+        layer?.visibility = if (gameVisible) View.VISIBLE else View.GONE
+        cursorLayer?.visibility = if (gameVisible) View.VISIBLE else View.GONE
         val ic = inputCatcher
         val lp2 = icLp
         if (ic != null && lp2 != null) {
