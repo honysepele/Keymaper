@@ -14,8 +14,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 
-val Purple = Color(0xFF4F8CFF)
-val PurpleSoft = Color(0xFF9DBEFF)
+val Purple = Color(0xFF8B5CF6)
+val PurpleSoft = Color(0xFFC4B5FD)
 val Ink = Color(0xFF101318)
 val Panel = Color(0xFF171D26)
 val Surface = Color(0xFF1B222C)
