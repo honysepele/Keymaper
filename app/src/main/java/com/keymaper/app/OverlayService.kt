@@ -613,7 +613,7 @@ class OverlayService : Service() {
             maxLines = 1
             setPadding(dpi(12), 0, dpi(8), 0)
             background = bg(if (accent) 0xFF6D28D9.toInt() else 0xFF202027.toInt(), 9,
-                if (accent) 0xFF9B7AFB.toInt() else 0x332FFFFFF)
+                if (accent) 0xFF9B7AFB.toInt() else 0x33FFFFFF.toInt())
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dpi(35)).apply {
                 topMargin = dpi(3)
                 bottomMargin = dpi(3)
