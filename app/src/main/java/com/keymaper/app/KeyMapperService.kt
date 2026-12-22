@@ -99,7 +99,13 @@ class KeyMapperService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
-        if (pkg == packageName || pkg == "com.android.systemui" || pkg.contains("inputmethod") || pkg.contains("keyboard")) return
+        // Recorder controls may briefly become the reported foreground package.
+        // Keep the game session active so its overlay does not vanish when recording starts.
+        val recorderUi = pkg.contains("screenrecorder", ignoreCase = true) ||
+            pkg.contains("screen_recorder", ignoreCase = true) ||
+            pkg.contains("screenrecord", ignoreCase = true)
+        if (pkg == packageName || pkg == "com.android.systemui" || recorderUi ||
+            pkg.contains("inputmethod") || pkg.contains("keyboard")) return
         val g = Bus.gamePkg
         val now = g.isEmpty() || pkg == g
         if (now != Bus.gameFg) {
