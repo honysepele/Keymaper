@@ -239,7 +239,8 @@ class KeyMapperService : AccessibilityService() {
         if (binding != null) {
             // Only fresh physical presses are accepted after the 350 ms arming delay.
             // Repeated key-down events and system navigation/volume keys are ignored.
-            if (isSystemKey(e.keyCode) || !isPhysicalButtonDevice(e)) return true
+            if (isSystemKey(e.keyCode)) return false
+            if (!isPhysicalButtonDevice(e)) return true
             if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0 &&
                 SystemClock.uptimeMillis() - Bus.bindStartedAt >= 350L) {
                 binding(e.keyCode)
