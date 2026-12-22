@@ -17,5 +17,5 @@ jobs:
       - run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: keymaper-debug
+          name: keymaper-analog-dpad-debug
           path: app/build/outputs/apk/debug/*.apk
