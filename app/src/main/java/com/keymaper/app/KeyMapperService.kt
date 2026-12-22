@@ -448,50 +448,17 @@ class KeyMapperService : AccessibilityService() {
             h.post(r)
             return
         }
-        if (stickDispatching) return
-        val m = Bus.mappings.firstOrNull { it.type == MapType.STICK } ?: run { stickStroke = null; return }
-        val (w, hh) = screen()
-        val rad = m.radius * min(w, hh)
-        val baseX = m.x * w
-        val baseY = m.y * hh
-        val targetX = baseX + vx * rad
-        val targetY = baseY + vy * rad
-        val previous = stickStroke
-        val finishing = vx == 0f && vy == 0f
-        if (previous == null && finishing) return
-        val path = Path().apply {
-            if (previous == null) {
-                moveTo(baseX, baseY); lineTo(targetX, targetY)
-                stickLastX = targetX; stickLastY = targetY
-            } else {
-                moveTo(stickLastX, stickLastY)
-                if (finishing) lineTo(stickLastX + 0.1f, stickLastY) else lineTo(targetX, targetY)
-                if (!finishing) { stickLastX = targetX; stickLastY = targetY }
-            }
-        }
-        val next = if (previous == null) GestureDescription.StrokeDescription(path, 0, 50, true)
-            else previous.continueStroke(path, 0, 50, !finishing)
-        stickDispatching = true
-        val accepted = dispatchGesture(
-            GestureDescription.Builder().addStroke(next).build(),
-            object : GestureResultCallback() {
-                override fun onCompleted(gestureDescription: GestureDescription?) {
-                    stickStroke = if (finishing) null else next
-                    stickDispatching = false
-                    if (finishing) { stickLastX = 0f; stickLastY = 0f } else updateStick()
-                }
-                override fun onCancelled(gestureDescription: GestureDescription?) {
-                    stickStroke = null; stickDispatching = false
-                    stickLastX = 0f; stickLastY = 0f
-                    if (stickVec().let { it.first != 0f || it.second != 0f }) updateStick()
-                }
-            }, h
-        )
-        if (!accepted) { stickStroke = null; stickDispatching = false }
-        else if (previous == null) stickStroke = next
+        dispatchAnalogFrame()
     }
 
+    // Serialize both analog axes into one Accessibility gesture. Android cancels
+    // an in-flight gesture when dispatchGesture() is called again, so L and R
+    // must never dispatch independently while both are active.
     private fun updateLook() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            dispatchAnalogFrame()
+            return
+        }
         if (rx == 0f && ry == 0f) {
             lookJob = null
             return
@@ -524,18 +491,106 @@ class KeyMapperService : AccessibilityService() {
                             if (lookJob !== currentTask) return
                             if (rx != 0f || ry != 0f) h.post(currentTask) else lookJob = null
                         }
-
                         override fun onCancelled(gestureDescription: GestureDescription?) {
                             if (lookJob === currentTask) lookJob = null
                         }
-                    },
-                    h
+                    }, h
                 )
                 if (!accepted && lookJob === currentTask) lookJob = null
             }
         }
         lookJob = task
         h.post(task)
+    }
+
+    private fun dispatchAnalogFrame() {
+        if (Build.VERSION.SDK_INT < 26 || stickDispatching) return
+        val stickMapping = Bus.mappings.firstOrNull { it.type == MapType.STICK }
+        val lookMapping = Bus.mappings.firstOrNull { it.type == MapType.LOOK }
+        val (vx, vy) = stickVec()
+        val stickActive = vx != 0f || vy != 0f
+        val lookActive = (rx != 0f || ry != 0f) && lookMapping != null
+        val previous = stickStroke
+        val finishing = !stickActive && previous != null
+        if (!stickActive && !lookActive && !finishing) return
+        val builder = GestureDescription.Builder()
+        var nextStick: GestureDescription.StrokeDescription? = null
+        val (w, hh) = screen()
+
+        if ((stickActive || finishing) && stickMapping != null) {
+            val rad = stickMapping.radius * min(w, hh)
+            val baseX = stickMapping.x * w
+            val baseY = stickMapping.y * hh
+            val targetX = baseX + vx * rad
+            val targetY = baseY + vy * rad
+            val path = Path().apply {
+                if (previous == null) {
+                    moveTo(baseX, baseY)
+                    lineTo(targetX, targetY)
+                    stickLastX = targetX
+                    stickLastY = targetY
+                } else {
+                    moveTo(stickLastX, stickLastY)
+                    if (finishing) lineTo(stickLastX + 0.1f, stickLastY)
+                    else {
+                        lineTo(targetX, targetY)
+                        stickLastX = targetX
+                        stickLastY = targetY
+                    }
+                }
+            }
+            nextStick = if (previous == null)
+                GestureDescription.StrokeDescription(path, 0, 50, true)
+            else previous.continueStroke(path, 0, 50, !finishing)
+            builder.addStroke(nextStick)
+        }
+
+        if (lookActive && lookMapping != null) {
+            val rad = lookMapping.radius * min(w, hh) * Store.lookSpeed(this)
+            val path = Path().apply {
+                moveTo(lookMapping.x * w, lookMapping.y * hh)
+                lineTo(
+                    (lookMapping.x * w + rx * rad).coerceIn(0f, w.toFloat()),
+                    (lookMapping.y * hh + ry * rad).coerceIn(0f, hh.toFloat())
+                )
+            }
+            builder.addStroke(GestureDescription.StrokeDescription(path, 0, 60))
+        }
+
+        stickDispatching = true
+        val accepted = dispatchGesture(
+            builder.build(),
+            object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    stickStroke = if (finishing) null else nextStick
+                    stickDispatching = false
+                    if (finishing) {
+                        stickLastX = 0f
+                        stickLastY = 0f
+                    }
+                    if (stickVec().let { it.first != 0f || it.second != 0f } || rx != 0f || ry != 0f) {
+                        h.post { dispatchAnalogFrame() }
+                    }
+                }
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    stickStroke = null
+                    stickDispatching = false
+                    stickLastX = 0f
+                    stickLastY = 0f
+                    if (stickVec().let { it.first != 0f || it.second != 0f } || rx != 0f || ry != 0f) {
+                        h.post { dispatchAnalogFrame() }
+                    }
+                }
+            }, h
+        )
+        if (!accepted) {
+            stickStroke = null
+            stickDispatching = false
+            stickLastX = 0f
+            stickLastY = 0f
+        } else if (previous == null && nextStick != null) {
+            stickStroke = nextStick
+        }
     }
 
     override fun onMotionEvent(event: MotionEvent) {
