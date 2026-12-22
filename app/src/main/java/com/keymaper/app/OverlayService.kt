@@ -326,7 +326,7 @@ class OverlayService : Service() {
     override fun onStartCommand(i: Intent?, flags: Int, startId: Int): Int {
         when (i?.action) {
             ACTION_CLOSE -> {
-                stopSelf()
+                stopOverlay()
                 return START_NOT_STICKY
             }
             ACTION_TOGGLE -> {
@@ -334,8 +334,17 @@ class OverlayService : Service() {
                 return START_STICKY
             }
         }
+        // START_STICKY may restart this service with a null Intent after process reclaim.
+        // Keep the selected game package so the overlay can rebuild instead of shutting down.
         val p = i?.getStringExtra(EXTRA_PKG)
-        if (p != null) pkg = p
+        if (!p.isNullOrBlank()) {
+            pkg = p
+            getSharedPreferences("keymaper_runtime", MODE_PRIVATE)
+                .edit().putString("active_pkg", p).apply()
+        } else if (pkg.isEmpty()) {
+            pkg = getSharedPreferences("keymaper_runtime", MODE_PRIVATE)
+                .getString("active_pkg", "") ?: ""
+        }
         if (pkg.isEmpty() || !Settings.canDrawOverlays(this)) {
             stopSelf()
             return START_NOT_STICKY
@@ -347,6 +356,12 @@ class OverlayService : Service() {
         reload()
         applyVisibility()
         return START_STICKY
+    }
+
+    private fun stopOverlay() {
+        getSharedPreferences("keymaper_runtime", MODE_PRIVATE)
+            .edit().remove("active_pkg").apply()
+        stopSelf()
     }
 
     private fun startFg() {
@@ -605,7 +620,7 @@ class OverlayService : Service() {
         p.addView(btn("Info", showLegend) { toggleLegend() })
         p.addView(btn("Uji", diagOn) { toggleDiag() })
         p.addView(btn("Sembunyi") { setHidden(true) })
-        p.addView(btn("Tutup") { stopSelf() })
+        p.addView(btn("Tutup") { stopOverlay() })
     }
 
     private fun showServiceDialog(builder: AlertDialog.Builder): AlertDialog {
