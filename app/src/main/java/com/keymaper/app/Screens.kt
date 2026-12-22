@@ -500,6 +500,25 @@ fun SettingsScreen(tick: Int) {
         }
     }
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { n = it }
+    var presetRevision by remember { mutableIntStateOf(0) }
+    var pendingPresetExport by remember { mutableStateOf("") }
+    val presetExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) runCatching {
+            ctx.contentResolver.openOutputStream(uri)?.use { it.write(pendingPresetExport.toByteArray(Charsets.UTF_8)) }
+                ?: error("Tidak bisa menulis file")
+        }.onSuccess { Toast.makeText(ctx, "Preset berhasil diekspor", Toast.LENGTH_SHORT).show() }
+            .onFailure { Toast.makeText(ctx, "Ekspor gagal: ${it.message}", Toast.LENGTH_LONG).show() }
+    }
+    val presetImporter = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) runCatching {
+            val json = ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                ?: error("File tidak bisa dibaca")
+            Store.importPreset(ctx, json)
+        }.onSuccess { name ->
+            presetRevision++
+            Toast.makeText(ctx, "Preset $name berhasil diimpor", Toast.LENGTH_LONG).show()
+        }.onFailure { Toast.makeText(ctx, "Impor gagal: ${it.message}", Toast.LENGTH_LONG).show() }
+    }
     val sliderColors = SliderDefaults.colors(
         thumbColor = Color.White,
         activeTrackColor = Purple,
@@ -515,6 +534,35 @@ fun SettingsScreen(tick: Int) {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("Pengaturan", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 18.dp, bottom = 4.dp))
+        Column(Modifier.fillMaxWidth().glass().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Preset Mapping", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("Simpan, ekspor, dan pulihkan preset tanpa menghapus preset lama.", color = Color(0x99FFFFFF), fontSize = 10.sp)
+                }
+                PillButton("＋ Impor") { presetImporter.launch("application/json") }
+            }
+            val savedPresets = remember(presetRevision) { Store.presets(ctx) }
+            if (savedPresets.isEmpty()) {
+                Text("Belum ada preset tersimpan. Buat preset dari menu Preset di overlay saat bermain.", color = Color(0x88FFFFFF), fontSize = 10.sp)
+            } else {
+                savedPresets.forEach { preset ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0x221FFFFFF)).padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(preset.name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("${preset.mappings.size} mapping", color = Color(0x99FFFFFF), fontSize = 10.sp)
+                        }
+                        PillButton("Ekspor") {
+                            pendingPresetExport = Store.exportPreset(preset)
+                            presetExporter.launch("${preset.name}.keymaper.json")
+                        }
+                    }
+                }
+            }
+        }
         SettingCard("Tampil di atas aplikasi lain", "Wajib untuk overlay tombol mapping", o, "Buka") {
             ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")))
         }
