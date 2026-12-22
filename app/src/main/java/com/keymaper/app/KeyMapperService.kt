@@ -343,6 +343,7 @@ class KeyMapperService : AccessibilityService() {
             if (stickJob != null) return
             val r = object : Runnable {
                 override fun run() {
+                    val task = this
                     val (x, y) = stickVec()
                     val m = Bus.mappings.firstOrNull { it.type == MapType.STICK }
                     if ((x == 0f && y == 0f) || m == null) { stickJob = null; return }
