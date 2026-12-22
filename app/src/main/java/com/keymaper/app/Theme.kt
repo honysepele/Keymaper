@@ -14,16 +14,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 
-val Purple = Color(0xFF8B3DFF)
-val PurpleSoft = Color(0xFFB892FF)
-val Ink = Color(0xFF000000)
-val Panel = Color(0xFF0E0E0E)
-val Surface = Color(0xFF121212)
+val Purple = Color(0xFF4F8CFF)
+val PurpleSoft = Color(0xFF9DBEFF)
+val Ink = Color(0xFF101318)
+val Panel = Color(0xFF171D26)
+val Surface = Color(0xFF1B222C)
 
-fun Modifier.glass(shape: Shape = RoundedCornerShape(18.dp)): Modifier = this
+fun Modifier.glass(shape: Shape = RoundedCornerShape(14.dp)): Modifier = this
     .clip(shape)
     .background(Surface, shape)
-    .border(1.dp, Color(0x1FFFFFFF), shape)
+    .border(1.dp, Color(0x182E3B4D), shape)
 
 @Composable
 fun AppBackground(content: @Composable () -> Unit) {
