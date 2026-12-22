@@ -24,6 +24,7 @@ data class Mapping(
 )
 
 data class Game(val pkg: String, val name: String)
+data class MappingPreset(val name: String, val mappings: List<Mapping>)
 
 fun keyLabel(code: Int): String = when (code) {
     MOUSE_LEFT -> "M1"
@@ -77,6 +78,53 @@ object Store {
             )
         }
         p(c).edit().putString(mk(pkg, land), a.toString()).apply()
+    }
+
+    private fun encodeMappings(list: List<Mapping>): JSONArray {
+        val a = JSONArray()
+        list.forEach {
+            a.put(JSONObject().put("id", it.id).put("t", it.type.name).put("k", it.key)
+                .put("x", it.x.toDouble()).put("y", it.y.toDouble()).put("r", it.radius.toDouble()).put("n", it.name))
+        }
+        return a
+    }
+
+    private fun decodeMappings(a: JSONArray): List<Mapping> =
+        (0 until a.length()).map { i ->
+            val o = a.getJSONObject(i)
+            Mapping(o.getString("id"), MapType.valueOf(o.getString("t")), o.getInt("k"),
+                o.getDouble("x").toFloat(), o.getDouble("y").toFloat(),
+                o.optDouble("r", 0.12).toFloat(), o.optString("n", ""))
+        }
+
+    fun presets(c: Context): List<MappingPreset> {
+        val a = JSONArray(p(c).getString("mapping_presets", "[]"))
+        return (0 until a.length()).map { i ->
+            val o = a.getJSONObject(i)
+            MappingPreset(o.getString("name"), decodeMappings(o.getJSONArray("items")))
+        }
+    }
+
+    fun savePreset(c: Context, name: String, mappings: List<Mapping>) {
+        val all = presets(c).filterNot { it.name.equals(name, true) }.toMutableList()
+        all.add(MappingPreset(name, mappings))
+        val a = JSONArray()
+        all.forEach { a.put(JSONObject().put("name", it.name).put("items", encodeMappings(it.mappings))) }
+        p(c).edit().putString("mapping_presets", a.toString()).apply()
+    }
+
+    fun deletePreset(c: Context, name: String) {
+        val a = JSONArray()
+        presets(c).filterNot { it.name == name }.forEach {
+            a.put(JSONObject().put("name", it.name).put("items", encodeMappings(it.mappings)))
+        }
+        p(c).edit().putString("mapping_presets", a.toString()).apply()
+    }
+
+    fun applyPreset(c: Context, pkg: String, land: Boolean, preset: MappingPreset): List<Mapping> {
+        val copied = preset.mappings.map { it.copy(id = java.util.UUID.randomUUID().toString()) }
+        saveMappings(c, pkg, land, copied)
+        return copied
     }
 
     fun cursorPath(c: Context, kind: Int): String? =
