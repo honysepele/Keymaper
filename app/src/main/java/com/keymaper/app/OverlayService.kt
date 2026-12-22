@@ -2,6 +2,7 @@ package com.keymaper.app
 
 import android.accessibilityservice.AccessibilityService
 import android.app.Notification
+import android.app.AlertDialog
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -30,6 +31,7 @@ import android.view.View
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -567,10 +569,11 @@ class OverlayService : Service() {
                 p.addView(btn("+Look") { startAdd(MapType.LOOK) })
                 p.addView(btn("+Panah") { startAdd(MapType.CURSOR_TOGGLE) })
                 p.addView(btn("+Klik") { startAdd(MapType.CURSOR_CLICK) })
+                p.addView(btn("Preset") { managePresets() })
                 p.addView(btn("Reset") { list.clear(); persist() })
             }
         }
-        p.addView(btn("Tombol", showMarkers) { toggleMarkers() })
+        p.addView(btn("Mapping", showMarkers) { toggleMarkers() })
         p.addView(btn("Analog", showAnalog) { toggleAnalog() })
         p.addView(btn("Info", showLegend) { toggleLegend() })
         p.addView(btn("Uji", diagOn) { toggleDiag() })
