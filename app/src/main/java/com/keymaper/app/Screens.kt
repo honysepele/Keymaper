@@ -488,6 +488,7 @@ fun SettingsScreen(tick: Int) {
     var focusOn by remember { mutableStateOf(Store.focusInput(ctx)) }
     var csize by remember { mutableFloatStateOf(Store.cursorSize(ctx)) }
     var cspeed by remember { mutableFloatStateOf(Store.cursorSpeed(ctx)) }
+    var lookSpeed by remember { mutableFloatStateOf(Store.lookSpeed(ctx)) }
     val pickers = (0..1).map { kind ->
         rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u ->
             if (u != null) {
@@ -571,6 +572,11 @@ fun SettingsScreen(tick: Int) {
             Slider(csize, { csize = it }, valueRange = 20f..96f, colors = sliderColors, onValueChangeFinished = { Store.setCursorSize(ctx, csize); Bus.refresh?.invoke() })
             Text("Kecepatan panah gamepad", color = Color(0x99FFFFFF), fontSize = 10.sp)
             Slider(cspeed, { cspeed = it }, valueRange = 2f..20f, colors = sliderColors, onValueChangeFinished = { Store.setCursorSpeed(ctx, cspeed) })
+        }
+        Column(Modifier.fillMaxWidth().glass().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Kamera", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Text("Kecepatan analog kanan / Look", color = Color(0x99FFFFFF), fontSize = 10.sp)
+            Slider(lookSpeed, { lookSpeed = it }, valueRange = 0.5f..3f, colors = sliderColors, onValueChangeFinished = { Store.setLookSpeed(ctx, lookSpeed) })
         }
         Column(Modifier.fillMaxWidth().glass().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Cara Pakai", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
