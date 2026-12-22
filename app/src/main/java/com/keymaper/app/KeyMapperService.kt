@@ -121,6 +121,10 @@ class KeyMapperService : AccessibilityService() {
         lookJob?.let { h.removeCallbacks(it) }
         cursorJob?.let { h.removeCallbacks(it) }
         stickJob = null
+        stickStroke = null
+        stickDispatching = false
+        stickLastX = 0f
+        stickLastY = 0f
         lookJob = null
         cursorJob = null
         if (padOn) Bus.cursorUi?.invoke(1, cx, cy, false)
