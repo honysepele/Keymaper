@@ -143,6 +143,8 @@ object Store {
     fun setCursorSize(c: Context, v: Float) = p(c).edit().putFloat("csize", v).apply()
     fun cursorSpeed(c: Context) = p(c).getFloat("cspeed", 7f)
     fun setCursorSpeed(c: Context, v: Float) = p(c).edit().putFloat("cspeed", v).apply()
+    fun lookSpeed(c: Context) = p(c).getFloat("look_speed", 1f)
+    fun setLookSpeed(c: Context, v: Float) = p(c).edit().putFloat("look_speed", v.coerceIn(0.5f, 3f)).apply()
     fun mouseArrow(c: Context) = p(c).getBoolean("mouse_arrow", true)
     fun setMouseArrow(c: Context, v: Boolean) = p(c).edit().putBoolean("mouse_arrow", v).apply()
 
