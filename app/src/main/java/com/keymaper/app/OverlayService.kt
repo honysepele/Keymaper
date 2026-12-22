@@ -33,7 +33,7 @@ import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.EditText
-import android.widget.HorizontalScrollView
+import android.widget.ScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -45,9 +45,9 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.min
 
-class LimitedScroll(c: Context, private val maxW: () -> Int) : HorizontalScrollView(c) {
+class LimitedScroll(c: Context, private val maxH: () -> Int) : ScrollView(c) {
     override fun onMeasure(w: Int, h: Int) {
-        super.onMeasure(MeasureSpec.makeMeasureSpec(maxW(), MeasureSpec.AT_MOST), h)
+        super.onMeasure(w, MeasureSpec.makeMeasureSpec(maxH(), MeasureSpec.AT_MOST))
     }
 }
 
@@ -491,24 +491,46 @@ class OverlayService : Service() {
             layoutParams = LinearLayout.LayoutParams(dpi(40), dpi(40))
         }
         val pn = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dpi(4), 0, dpi(4), 0)
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dpi(7), dpi(5), dpi(7), dpi(7))
         }
         panel = pn
         panelExpanded = getSharedPreferences("keymaper_runtime", MODE_PRIVATE)
             .getBoolean("panel_expanded", false)
-        val host = LimitedScroll(this) { resources.displayMetrics.widthPixels - dpi(90) }.apply {
+        val host = LimitedScroll(this) { (resources.displayMetrics.heightPixels * 0.62f).toInt() }.apply {
             visibility = if (panelExpanded) View.VISIBLE else View.GONE
-            isHorizontalScrollBarEnabled = false
-            addView(pn)
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(pn, LinearLayout.LayoutParams(dpi(154), LinearLayout.LayoutParams.WRAP_CONTENT))
         }
-        val r = LinearLayout(this).apply {
+        val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = bg(0xF21B222C.toInt(), 14, 0x33425268)
-            setPadding(dpi(3), dpi(3), dpi(3), dpi(3))
+            setPadding(dpi(5), dpi(4), dpi(8), dpi(4))
             addView(bubble)
+            addView(TextView(this@OverlayService).apply {
+                text = "KEYMAPER"
+                setTextColor(Color.WHITE)
+                textSize = 11f
+                letterSpacing = 0.08f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dpi(8), 0, 0, 0)
+            })
+            addView(TextView(this@OverlayService).apply {
+                text = "⌄"
+                setTextColor(0xFFC4B5FD.toInt())
+                textSize = 18f
+                gravity = Gravity.CENTER
+                setPadding(dpi(8), 0, dpi(2), 0)
+            })
+        }
+        val r = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = bg(0xF20D0D12.toInt(), 16, 0xFF6D28D9.toInt())
+            setPadding(dpi(3), dpi(3), dpi(3), dpi(3))
+            addView(header)
             addView(host)
         }
         root = r
@@ -524,7 +546,7 @@ class OverlayService : Service() {
             x = dpi(12)
             y = dpi(80)
         }
-        bubble.setOnTouchListener(object : View.OnTouchListener {
+        header.setOnTouchListener(object : View.OnTouchListener {
             var sx = 0f
             var sy = 0f
             var ox = 0
@@ -562,14 +584,40 @@ class OverlayService : Service() {
 
     private fun btn(text: String, accent: Boolean = false, onClick: () -> Unit): TextView =
         TextView(this).apply {
-            this.text = text
+            val glyph = when {
+                text.contains("Edit") || text == "Main" -> "✎"
+                text.contains("Tombol") -> "＋"
+                text.contains("Tahan") -> "◉"
+                text.contains("Stick") -> "✥"
+                text.contains("Look") -> "⌖"
+                text.contains("Panah") -> "➤"
+                text.contains("Klik") -> "◎"
+                text == "Preset" -> "▤"
+                text == "Reset" || text == "Hapus" -> "⌫"
+                text == "Mapping" -> "▦"
+                text == "Analog" -> "✥"
+                text == "Info" -> "ⓘ"
+                text == "Uji" -> "⌁"
+                text == "Sembunyi" -> "◌"
+                text == "Tutup" -> "×"
+                text == "Nama" -> "✎"
+                text == "Selesai" || text == "Lewati" -> "✓"
+                text == "Batal" -> "↶"
+                else -> "◆"
+            }
+            this.text = "$glyph   $text"
             setTextColor(Color.WHITE)
-            textSize = 10f
+            textSize = 11f
             typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
+            gravity = Gravity.CENTER_VERTICAL
             maxLines = 1
-            background = bg(if (accent) 0xFF8B5CF6.toInt() else 0xFF293341.toInt(), 10, 0x22425268)
-            layoutParams = LinearLayout.LayoutParams(dpi(66), dpi(32)).apply { marginStart = dpi(5) }
+            setPadding(dpi(12), 0, dpi(8), 0)
+            background = bg(if (accent) 0xFF6D28D9.toInt() else 0xFF202027.toInt(), 9,
+                if (accent) 0xFF9B7AFB.toInt() else 0x332FFFFFF)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dpi(35)).apply {
+                topMargin = dpi(3)
+                bottomMargin = dpi(3)
+            }
             setOnClickListener { onClick() }
         }
 
