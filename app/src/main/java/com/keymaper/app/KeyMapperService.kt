@@ -369,7 +369,7 @@ class KeyMapperService : AccessibilityService() {
                         lineTo(baseX + x * rad, baseY + y * rad)
                     }
                     val gesture = GestureDescription.Builder()
-                        .addStroke(GestureDescription.StrokeDescription(path, 0, 100))
+                        .addStroke(GestureDescription.StrokeDescription(path, 0, 50))
                         .build()
                     stickDispatching = true
                     val accepted = dispatchGesture(
@@ -425,8 +425,8 @@ class KeyMapperService : AccessibilityService() {
                 if (!finishing) { stickLastX = targetX; stickLastY = targetY }
             }
         }
-        val next = if (previous == null) GestureDescription.StrokeDescription(path, 0, 80, true)
-            else previous.continueStroke(path, 0, 80, !finishing)
+        val next = if (previous == null) GestureDescription.StrokeDescription(path, 0, 40, true)
+            else previous.continueStroke(path, 0, 40, !finishing)
         stickDispatching = true
         val accepted = dispatchGesture(
             GestureDescription.Builder().addStroke(next).build(),
@@ -501,7 +501,8 @@ class KeyMapperService : AccessibilityService() {
         else if (event.isFromSource(InputDevice.SOURCE_JOYSTICK)) joy(event)
     }
 
-    private fun dz(v: Float) = if (abs(v) < 0.2f) 0f else v
+    // A smaller dead zone preserves gentle analog movement without amplifying drift.
+    private fun dz(v: Float) = if (abs(v) < 0.12f) 0f else v
 
     fun feedKey(event: KeyEvent): Boolean = processKeyEvent(event)
 
