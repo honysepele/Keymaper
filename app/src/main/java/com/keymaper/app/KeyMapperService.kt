@@ -444,7 +444,8 @@ class KeyMapperService : AccessibilityService() {
         if (lookJob != null) return
         val task = object : Runnable {
             override fun run() {
-                if (lookJob !== this) return
+                val currentTask = this
+                if (lookJob !== currentTask) return
                 val x = rx
                 val y = ry
                 val m = Bus.mappings.firstOrNull { it.type == MapType.LOOK }
@@ -465,17 +466,17 @@ class KeyMapperService : AccessibilityService() {
                     gesture,
                     object : GestureResultCallback() {
                         override fun onCompleted(gestureDescription: GestureDescription?) {
-                            if (lookJob !== this@object) return
-                            if (rx != 0f || ry != 0f) h.post(this@task) else lookJob = null
+                            if (lookJob !== currentTask) return
+                            if (rx != 0f || ry != 0f) h.post(currentTask) else lookJob = null
                         }
 
                         override fun onCancelled(gestureDescription: GestureDescription?) {
-                            if (lookJob === this@task) lookJob = null
+                            if (lookJob === currentTask) lookJob = null
                         }
                     },
                     h
                 )
-                if (!accepted && lookJob === this) lookJob = null
+                if (!accepted && lookJob === currentTask) lookJob = null
             }
         }
         lookJob = task
