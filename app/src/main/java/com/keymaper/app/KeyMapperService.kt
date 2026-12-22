@@ -346,11 +346,49 @@ class KeyMapperService : AccessibilityService() {
                     val task = this
                     val (x, y) = stickVec()
                     val m = Bus.mappings.firstOrNull { it.type == MapType.STICK }
-                    if ((x == 0f && y == 0f) || m == null) { stickJob = null; return }
+                    if ((x == 0f && y == 0f) || m == null || stickJob !== task) {
+                        if (stickJob === task) stickJob = null
+                        return
+                    }
+                    if (stickDispatching) return
                     val (w, hh) = screen()
                     val rad = m.radius * min(w, hh)
-                    swipe(m.x * w, m.y * hh, m.x * w + x * rad, m.y * hh + y * rad, 100)
-                    h.postDelayed(this, 105)
+                    val baseX = m.x * w
+                    val baseY = m.y * hh
+                    val path = Path().apply {
+                        moveTo(baseX, baseY)
+                        lineTo(baseX + x * rad, baseY + y * rad)
+                    }
+                    val gesture = GestureDescription.Builder()
+                        .addStroke(GestureDescription.StrokeDescription(path, 0, 100))
+                        .build()
+                    stickDispatching = true
+                    val accepted = dispatchGesture(
+                        gesture,
+                        object : GestureResultCallback() {
+                            override fun onCompleted(gestureDescription: GestureDescription?) {
+                                stickDispatching = false
+                                val currentJob = stickJob
+                                val (nextX, nextY) = stickVec()
+                                if (currentJob != null && (nextX != 0f || nextY != 0f)) {
+                                    // Start the next segment as soon as Android completes this one.
+                                    h.post(currentJob)
+                                } else if (currentJob != null) {
+                                    stickJob = null
+                                }
+                            }
+
+                            override fun onCancelled(gestureDescription: GestureDescription?) {
+                                stickDispatching = false
+                                if (stickJob === task) stickJob = null
+                            }
+                        },
+                        h
+                    )
+                    if (!accepted) {
+                        stickDispatching = false
+                        if (stickJob === task) stickJob = null
+                    }
                 }
             }
             stickJob = r
