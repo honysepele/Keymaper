@@ -50,6 +50,10 @@ class KeyMapperService : AccessibilityService() {
     private var hx = 0f
     private var hy = 0f
     private var stickJob: Runnable? = null
+    private var stickStroke: GestureDescription.StrokeDescription? = null
+    private var stickDispatching = false
+    private var stickLastX = 0f
+    private var stickLastY = 0f
     private var lookJob: Runnable? = null
     private var cursorJob: Runnable? = null
     private var padOn = false
@@ -325,29 +329,70 @@ class KeyMapperService : AccessibilityService() {
     }
 
     private fun updateStick() {
-        val v = stickVec()
-        if (v.first == 0f && v.second == 0f) {
-            stickJob?.let { h.removeCallbacks(it) }
-            stickJob = null
+        val (vx, vy) = stickVec()
+        if (Build.VERSION.SDK_INT < 26) {
+            if (vx == 0f && vy == 0f) {
+                stickJob?.let { h.removeCallbacks(it) }
+                stickJob = null
+                return
+            }
+            if (stickJob != null) return
+            val r = object : Runnable {
+                override fun run() {
+                    val (x, y) = stickVec()
+                    val m = Bus.mappings.firstOrNull { it.type == MapType.STICK }
+                    if ((x == 0f && y == 0f) || m == null) { stickJob = null; return }
+                    val (w, hh) = screen()
+                    val rad = m.radius * min(w, hh)
+                    swipe(m.x * w, m.y * hh, m.x * w + x * rad, m.y * hh + y * rad, 100)
+                    h.postDelayed(this, 105)
+                }
+            }
+            stickJob = r
+            h.post(r)
             return
         }
-        if (stickJob != null) return
-        val r = object : Runnable {
-            override fun run() {
-                val (vx, vy) = stickVec()
-                val m = Bus.mappings.firstOrNull { it.type == MapType.STICK }
-                if ((vx == 0f && vy == 0f) || m == null) {
-                    stickJob = null
-                    return
-                }
-                val (w, hh) = screen()
-                val rad = m.radius * min(w, hh)
-                swipe(m.x * w, m.y * hh, m.x * w + vx * rad, m.y * hh + vy * rad, 60)
-                h.postDelayed(this, 70)
+        if (stickDispatching) return
+        val m = Bus.mappings.firstOrNull { it.type == MapType.STICK } ?: run { stickStroke = null; return }
+        val (w, hh) = screen()
+        val rad = m.radius * min(w, hh)
+        val baseX = m.x * w
+        val baseY = m.y * hh
+        val targetX = baseX + vx * rad
+        val targetY = baseY + vy * rad
+        val previous = stickStroke
+        val finishing = vx == 0f && vy == 0f
+        if (previous == null && finishing) return
+        val path = Path().apply {
+            if (previous == null) {
+                moveTo(baseX, baseY); lineTo(targetX, targetY)
+                stickLastX = targetX; stickLastY = targetY
+            } else {
+                moveTo(stickLastX, stickLastY)
+                if (finishing) lineTo(stickLastX + 0.1f, stickLastY) else lineTo(targetX, targetY)
+                if (!finishing) { stickLastX = targetX; stickLastY = targetY }
             }
         }
-        stickJob = r
-        h.post(r)
+        val next = if (previous == null) GestureDescription.StrokeDescription(path, 0, 80, true)
+            else previous.continueStroke(path, 0, 80, !finishing)
+        stickDispatching = true
+        val accepted = dispatchGesture(
+            GestureDescription.Builder().addStroke(next).build(),
+            object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    stickStroke = if (finishing) null else next
+                    stickDispatching = false
+                    if (finishing) { stickLastX = 0f; stickLastY = 0f } else updateStick()
+                }
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    stickStroke = null; stickDispatching = false
+                    stickLastX = 0f; stickLastY = 0f
+                    if (stickVec().let { it.first != 0f || it.second != 0f }) updateStick()
+                }
+            }, h
+        )
+        if (!accepted) { stickStroke = null; stickDispatching = false }
+        else if (previous == null) stickStroke = next
     }
 
     private fun updateLook() {
