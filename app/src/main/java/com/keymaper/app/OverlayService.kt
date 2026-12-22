@@ -314,17 +314,6 @@ class OverlayService : Service() {
             .registerInputDeviceListener(inputDeviceListener, ui)
     }
 
-    override fun onDestroy() {
-        (getSystemService(Context.INPUT_SERVICE) as InputManager)
-            .unregisterInputDeviceListener(inputDeviceListener)
-        catcherReadyJob?.let { ui.removeCallbacks(it) }
-        catcherReadyJob = null
-        catcherReady = false
-        removeInputCatcher()
-        Bus.catcherFocus = false
-        super.onDestroy()
-    }
-
     override fun onBind(intent: Intent?): IBinder? = null
 
     @Suppress("DEPRECATION")
@@ -965,6 +954,12 @@ class OverlayService : Service() {
     }
 
     override fun onDestroy() {
+        (getSystemService(Context.INPUT_SERVICE) as InputManager)
+            .unregisterInputDeviceListener(inputDeviceListener)
+        catcherReadyJob?.let { ui.removeCallbacks(it) }
+        catcherReadyJob = null
+        catcherReady = false
+        Bus.catcherFocus = false
         Bus.playing = false
         Bus.active = false
         Bus.bindListener = null
