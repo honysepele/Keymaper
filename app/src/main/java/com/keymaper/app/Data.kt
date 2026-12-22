@@ -132,6 +132,38 @@ object Store {
         return copied
     }
 
+    fun exportPreset(preset: MappingPreset): String =
+        JSONObject()
+            .put("format", "keymaper-preset")
+            .put("version", 1)
+            .put("name", preset.name)
+            .put("items", encodeMappings(preset.mappings))
+            .toString(2)
+
+    fun importPreset(c: Context, json: String): String {
+        val root = JSONObject(json)
+        require(root.optString("format") == "keymaper-preset") { "Format file bukan preset Keymaper" }
+        require(root.optInt("version", 0) == 1) { "Versi preset tidak didukung" }
+        val originalName = root.getString("name").trim()
+        require(originalName.isNotBlank()) { "Nama preset kosong" }
+        val items = decodeMappings(root.getJSONArray("items"))
+        require(items.isNotEmpty()) { "Preset tidak memiliki mapping" }
+        items.forEach {
+            require(it.x in 0f..1f && it.y in 0f..1f && it.radius > 0f && it.radius <= 1f) {
+                "Posisi atau ukuran mapping tidak valid"
+            }
+        }
+        val existing = presets(c).map { it.name.lowercase() }.toSet()
+        var name = originalName
+        var suffix = 2
+        while (name.lowercase() in existing) {
+            name = "$originalName ($suffix)"
+            suffix++
+        }
+        savePreset(c, name, items.map { it.copy(id = java.util.UUID.randomUUID().toString()) })
+        return name
+    }
+
     fun cursorPath(c: Context, kind: Int): String? =
         p(c).getString("cursor_$kind", null)?.takeIf { File(it).exists() }
 
