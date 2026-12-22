@@ -97,9 +97,9 @@ class MarkerView(c: Context) : View(c) {
     }
 
     private fun colorOf(m: Mapping): Int = when (m.type) {
-        MapType.CURSOR_TOGGLE, MapType.CURSOR_CLICK -> 0xFF9DBEFF.toInt()
-        MapType.STICK, MapType.LOOK -> 0xFF376FC9.toInt()
-        else -> 0xFF4F8CFF.toInt()
+        MapType.CURSOR_TOGGLE, MapType.CURSOR_CLICK -> 0xFFC4B5FD.toInt()
+        MapType.STICK, MapType.LOOK -> 0xFF6D28D9.toInt()
+        else -> 0xFF8B5CF6.toInt()
     }
 
     override fun onDraw(cv: Canvas) {
@@ -122,9 +122,9 @@ class MarkerView(c: Context) : View(c) {
         val big = m.type == MapType.STICK || m.type == MapType.LOOK
         val rr = if (big) m.radius * min(width, height) else r
         val sel = m.id == selectedId
-        fill.color = if (isDraft) 0xFF9DBEFF.toInt() else colorOf(m)
+        fill.color = if (isDraft) 0xFFC4B5FD.toInt() else colorOf(m)
         fill.alpha = if (big) a / 3 else a
-        line.color = if (sel || editing) Color.WHITE else 0xFF9DBEFF.toInt()
+        line.color = if (sel || editing) Color.WHITE else 0xFFC4B5FD.toInt()
         line.alpha = if (sel) 255 else a
         line.strokeWidth = (if (sel) 3f else 1.5f) * d
         if (editing || isDraft) cv.drawCircle(cx, cy, rr, fill)
@@ -480,7 +480,7 @@ class OverlayService : Service() {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(0xFF000000.toInt())
-                setStroke(dpi(2), 0xFF4F8CFF.toInt())
+                setStroke(dpi(2), 0xFF8B5CF6.toInt())
             }
             clipToOutline = true
             outlineProvider = object : ViewOutlineProvider() {
@@ -568,14 +568,14 @@ class OverlayService : Service() {
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             maxLines = 1
-            background = bg(if (accent) 0xFF4F8CFF.toInt() else 0xFF293341.toInt(), 10, 0x22425268)
+            background = bg(if (accent) 0xFF8B5CF6.toInt() else 0xFF293341.toInt(), 10, 0x22425268)
             layoutParams = LinearLayout.LayoutParams(dpi(66), dpi(32)).apply { marginStart = dpi(5) }
             setOnClickListener { onClick() }
         }
 
     private fun hint(text: String): TextView = TextView(this).apply {
         this.text = text
-        setTextColor(0xFF9DBEFF.toInt())
+        setTextColor(0xFFC4B5FD.toInt())
         textSize = 10f
         maxLines = 1
         setPadding(dpi(10), 0, dpi(4), 0)
