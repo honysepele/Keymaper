@@ -57,6 +57,8 @@ class KeyMapperService : AccessibilityService() {
     private var tDown = 0L
     private var hatUp = false
     private var hatDn = false
+    private var bindAxisX = 0
+    private var bindAxisY = 0
     private val dp = HashSet<Int>()
     private var cx = Float.NaN
     private var cy = 0f
@@ -243,10 +245,9 @@ class KeyMapperService : AccessibilityService() {
         }
         if (!Bus.playing || !Bus.gameFg) return false
         val list = Bus.mappings
-        if (isDown && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) &&
-            combo(code == KeyEvent.KEYCODE_DPAD_UP)
-        ) {
-            setCursor(!padOn)
+        if (code == KeyEvent.KEYCODE_BUTTON_SELECT) {
+            if (isDown && down.add(code)) setCursor(!padOn)
+            if (!isDown) down.remove(code)
             return true
         }
         if (list.any { it.key == code && it.type == MapType.CURSOR_TOGGLE }) {
@@ -380,19 +381,6 @@ class KeyMapperService : AccessibilityService() {
 
     private fun dz(v: Float) = if (abs(v) < 0.2f) 0f else v
 
-    private fun combo(isUp: Boolean): Boolean {
-        val now = SystemClock.uptimeMillis()
-        val other = if (isUp) tDown else tUp
-        if (isUp) tUp = now else tDown = now
-        val held = if (isUp) KeyEvent.KEYCODE_DPAD_DOWN in dp else KeyEvent.KEYCODE_DPAD_UP in dp
-        val hit = held || now - other < 300
-        if (hit) {
-            tUp = 0L
-            tDown = 0L
-        }
-        return hit
-    }
-
     fun feedKey(event: KeyEvent): Boolean = processKeyEvent(event)
 
     fun feedMotion(e: MotionEvent) {
@@ -401,20 +389,26 @@ class KeyMapperService : AccessibilityService() {
         if (e.isFromSource(InputDevice.SOURCE_JOYSTICK)) joy(e)
     }
 
-    private fun hat(v: Float) {
-        val up = v < -0.5f
-        val dn = v > 0.5f
-        val ok = Bus.playing && Bus.bindListener == null
-        if (up && !hatUp) {
-            if (ok && combo(true)) setCursor(!padOn)
-            dp.add(KeyEvent.KEYCODE_DPAD_UP)
-        } else if (!up) dp.remove(KeyEvent.KEYCODE_DPAD_UP)
-        if (dn && !hatDn) {
-            if (ok && combo(false)) setCursor(!padOn)
-            dp.add(KeyEvent.KEYCODE_DPAD_DOWN)
-        } else if (!dn) dp.remove(KeyEvent.KEYCODE_DPAD_DOWN)
-        hatUp = up
-        hatDn = dn
+    private fun hat(v: Float, horizontal: Boolean = false) {
+        val negative = v < -0.5f
+        val positive = v > 0.5f
+        val negativeCode = if (horizontal) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_UP
+        val positiveCode = if (horizontal) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_DOWN
+        val wasNegative = if (horizontal) bindAxisX < 0 else hatUp
+        val wasPositive = if (horizontal) bindAxisX > 0 else hatDn
+        val binding = Bus.bindListener
+        if (binding != null) {
+            if (negative && !wasNegative) binding(negativeCode)
+            if (positive && !wasPositive) binding(positiveCode)
+        } else {
+            if (negative) dp.add(negativeCode) else dp.remove(negativeCode)
+            if (positive) dp.add(positiveCode) else dp.remove(positiveCode)
+        }
+        if (horizontal) bindAxisX = when { negative -> -1; positive -> 1; else -> 0 }
+        else {
+            hatUp = negative
+            hatDn = positive
+        }
     }
 
     private fun joy(e: MotionEvent) {
@@ -432,7 +426,25 @@ class KeyMapperService : AccessibilityService() {
         Bus.dbgRy = ry
         Bus.dbgHx = hx
         Bus.dbgHy = hy
-        hat(hy)
+        if (Bus.bindListener != null) {
+            val bx = when { ax < -0.55f -> -1; ax > 0.55f -> 1; else -> 0 }
+            val by = when { ay < -0.55f -> -1; ay > 0.55f -> 1; else -> 0 }
+            if (bx != bindAxisX) {
+                if (bx < 0) Bus.bindListener?.invoke(KeyEvent.KEYCODE_DPAD_LEFT)
+                if (bx > 0) Bus.bindListener?.invoke(KeyEvent.KEYCODE_DPAD_RIGHT)
+                bindAxisX = bx
+            }
+            if (by != bindAxisY) {
+                if (by < 0) Bus.bindListener?.invoke(KeyEvent.KEYCODE_DPAD_UP)
+                if (by > 0) Bus.bindListener?.invoke(KeyEvent.KEYCODE_DPAD_DOWN)
+                bindAxisY = by
+            }
+        } else {
+            bindAxisX = 0
+            bindAxisY = 0
+            hat(hy)
+            hat(hx, true)
+        }
         if (Bus.mappings.any { it.type == MapType.STICK }) updateStick()
         updateLook()
     }
