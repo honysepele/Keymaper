@@ -347,9 +347,17 @@ class KeyMapperService : AccessibilityService() {
             if (vx == 0f && vy == 0f) {
                 stickJob?.let { h.removeCallbacks(it) }
                 stickJob = null
+                stickLastX = 0f
+                stickLastY = 0f
                 return
             }
             if (stickJob != null) return
+            // Android 7 has no continueStroke(). Keep each fallback segment connected
+            // to the previous endpoint instead of jumping back to the stick center.
+            val initialMapping = Bus.mappings.firstOrNull { it.type == MapType.STICK } ?: return
+            val (initialW, initialH) = screen()
+            stickLastX = initialMapping.x * initialW
+            stickLastY = initialMapping.y * initialH
             val r = object : Runnable {
                 override fun run() {
                     val task = this
@@ -362,34 +370,41 @@ class KeyMapperService : AccessibilityService() {
                     if (stickDispatching) return
                     val (w, hh) = screen()
                     val rad = m.radius * min(w, hh)
-                    val baseX = m.x * w
-                    val baseY = m.y * hh
+                    val targetX = (m.x * w + x * rad).coerceIn(0f, w - 1f)
+                    val targetY = (m.y * hh + y * rad).coerceIn(0f, hh - 1f)
+                    val startX = stickLastX
+                    val startY = stickLastY
                     val path = Path().apply {
-                        moveTo(baseX, baseY)
-                        lineTo(baseX + x * rad, baseY + y * rad)
+                        moveTo(startX, startY)
+                        lineTo(targetX, targetY)
                     }
                     val gesture = GestureDescription.Builder()
-                        .addStroke(GestureDescription.StrokeDescription(path, 0, 50))
+                        .addStroke(GestureDescription.StrokeDescription(path, 0, 16))
                         .build()
                     stickDispatching = true
                     val accepted = dispatchGesture(
                         gesture,
                         object : GestureResultCallback() {
                             override fun onCompleted(gestureDescription: GestureDescription?) {
+                                stickLastX = targetX
+                                stickLastY = targetY
                                 stickDispatching = false
                                 val currentJob = stickJob
                                 val (nextX, nextY) = stickVec()
                                 if (currentJob != null && (nextX != 0f || nextY != 0f)) {
-                                    // Start the next segment as soon as Android completes this one.
                                     h.post(currentJob)
                                 } else if (currentJob != null) {
                                     stickJob = null
+                                    stickLastX = 0f
+                                    stickLastY = 0f
                                 }
                             }
 
                             override fun onCancelled(gestureDescription: GestureDescription?) {
                                 stickDispatching = false
                                 if (stickJob === task) stickJob = null
+                                stickLastX = 0f
+                                stickLastY = 0f
                             }
                         },
                         h
@@ -397,6 +412,8 @@ class KeyMapperService : AccessibilityService() {
                     if (!accepted) {
                         stickDispatching = false
                         if (stickJob === task) stickJob = null
+                        stickLastX = 0f
+                        stickLastY = 0f
                     }
                 }
             }
@@ -425,8 +442,8 @@ class KeyMapperService : AccessibilityService() {
                 if (!finishing) { stickLastX = targetX; stickLastY = targetY }
             }
         }
-        val next = if (previous == null) GestureDescription.StrokeDescription(path, 0, 40, true)
-            else previous.continueStroke(path, 0, 40, !finishing)
+        val next = if (previous == null) GestureDescription.StrokeDescription(path, 0, 16, true)
+            else previous.continueStroke(path, 0, 16, !finishing)
         stickDispatching = true
         val accepted = dispatchGesture(
             GestureDescription.Builder().addStroke(next).build(),
