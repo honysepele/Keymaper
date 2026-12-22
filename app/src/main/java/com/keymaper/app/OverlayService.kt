@@ -581,12 +581,23 @@ class OverlayService : Service() {
         p.addView(btn("Tutup") { stopSelf() })
     }
 
+    private fun showServiceDialog(builder: AlertDialog.Builder): AlertDialog {
+        val dialog = builder.create()
+        // Service tidak memiliki Activity window token; gunakan tipe window overlay.
+        dialog.window?.setType(overlayType())
+        dialog.show()
+        return dialog
+    }
+
     private fun managePresets() {
-        val saved = Store.presets(this)
-        val choices = mutableListOf("Simpan mapping saat ini sebagai preset")
-        choices.addAll(saved.map { "Pakai: ${it.name}" })
+        val saved = runCatching { Store.presets(this) }.getOrElse {
+            Toast.makeText(this, "Gagal membaca preset: ${it.message}", Toast.LENGTH_LONG).show()
+            emptyList()
+        }
+        val choices = mutableListOf("＋ Simpan mapping saat ini sebagai preset")
+        choices.addAll(saved.map { "Terapkan: ${it.name}" })
         choices.addAll(saved.map { "Hapus: ${it.name}" })
-        AlertDialog.Builder(this).setTitle("Preset mapping")
+        showServiceDialog(AlertDialog.Builder(this).setTitle("Preset mapping")
             .setItems(choices.toTypedArray()) { _, which ->
                 when {
                     which == 0 -> {
@@ -594,35 +605,50 @@ class OverlayService : Service() {
                             hint = "Nama preset (mis. FPS)"
                             setSingleLine(true)
                         }
-                        AlertDialog.Builder(this).setTitle("Simpan preset").setView(field)
+                        showServiceDialog(AlertDialog.Builder(this)
+                            .setTitle("Simpan mapping sebagai preset")
+                            .setMessage("Simpan ${list.size} mapping untuk dipakai di game lain.")
+                            .setView(field)
                             .setNegativeButton("Batal", null)
                             .setPositiveButton("Simpan") { _, _ ->
                                 val name = field.text.toString().trim()
-                                if (name.isNotEmpty() && list.isNotEmpty()) {
-                                    Store.savePreset(this, name, list.toList())
-                                    Toast.makeText(this, "Preset $name tersimpan", Toast.LENGTH_SHORT).show()
-                                } else Toast.makeText(this, "Isi nama dan buat mapping dulu", Toast.LENGTH_SHORT).show()
-                            }.show()
+                                if (name.isBlank()) {
+                                    Toast.makeText(this, "Nama preset wajib diisi", Toast.LENGTH_LONG).show()
+                                } else if (list.isEmpty()) {
+                                    Toast.makeText(this, "Belum ada mapping untuk disimpan", Toast.LENGTH_LONG).show()
+                                } else {
+                                    runCatching { Store.savePreset(this, name, list.toList()) }
+                                        .onSuccess { Toast.makeText(this, "Preset $name tersimpan", Toast.LENGTH_LONG).show() }
+                                        .onFailure { Toast.makeText(this, "Gagal menyimpan preset: ${it.message}", Toast.LENGTH_LONG).show() }
+                                }
+                            })
                     }
                     which <= saved.size -> {
-                        val preset = saved[which - 1]
-                        list = Store.applyPreset(this, pkg, land, preset).toMutableList()
-                        Bus.mappings = list.toList()
-                        layer?.items = list.toList()
-                        layer?.invalidate()
-                        refreshPanel()
-                        Toast.makeText(this, "Preset ${preset.name} diterapkan", Toast.LENGTH_SHORT).show()
+                        val preset = saved.getOrNull(which - 1) ?: return@setItems
+                        runCatching { Store.applyPreset(this, pkg, land, preset) }
+                            .onSuccess { applied ->
+                                list = applied.toMutableList()
+                                Bus.mappings = list.toList()
+                                layer?.items = list.toList()
+                                layer?.invalidate()
+                                persist()
+                                refreshPanel()
+                                Toast.makeText(this, "Preset ${preset.name} diterapkan", Toast.LENGTH_SHORT).show()
+                            }
+                            .onFailure { Toast.makeText(this, "Gagal menerapkan preset: ${it.message}", Toast.LENGTH_LONG).show() }
                     }
                     else -> {
-                        val preset = saved[which - saved.size - 1]
-                        AlertDialog.Builder(this).setMessage("Hapus preset ${preset.name}?")
+                        val preset = saved.getOrNull(which - saved.size - 1) ?: return@setItems
+                        showServiceDialog(AlertDialog.Builder(this).setMessage("Hapus preset ${preset.name}?")
                             .setNegativeButton("Batal", null)
                             .setPositiveButton("Hapus") { _, _ ->
-                                Store.deletePreset(this, preset.name)
-                            }.show()
+                                runCatching { Store.deletePreset(this, preset.name) }
+                                    .onSuccess { Toast.makeText(this, "Preset dihapus", Toast.LENGTH_SHORT).show() }
+                                    .onFailure { Toast.makeText(this, "Gagal menghapus preset", Toast.LENGTH_LONG).show() }
+                            })
                     }
                 }
-            }.setNegativeButton("Tutup", null).show()
+            }.setNegativeButton("Tutup", null))
     }
 
     private fun startAdd(t: MapType) {
