@@ -372,138 +372,16 @@ class KeyMapperService : AccessibilityService() {
     }
 
     private fun updateStick() {
-        val (vx, vy) = stickVec()
-        if (Build.VERSION.SDK_INT < 26) {
-            if (vx == 0f && vy == 0f) {
-                stickJob?.let { h.removeCallbacks(it) }
-                stickJob = null
-                stickLastX = 0f
-                stickLastY = 0f
-                return
-            }
-            if (stickJob != null) return
-            // Android 7 has no continueStroke(). Keep each fallback segment connected
-            // to the previous endpoint instead of jumping back to the stick center.
-            val initialMapping = Bus.mappings.firstOrNull { it.type == MapType.STICK } ?: return
-            val (initialW, initialH) = screen()
-            stickLastX = initialMapping.x * initialW
-            stickLastY = initialMapping.y * initialH
-            val r = object : Runnable {
-                override fun run() {
-                    val task = this
-                    val (x, y) = stickVec()
-                    val m = Bus.mappings.firstOrNull { it.type == MapType.STICK }
-                    if ((x == 0f && y == 0f) || m == null || stickJob !== task) {
-                        if (stickJob === task) stickJob = null
-                        return
-                    }
-                    if (stickDispatching) return
-                    val (w, hh) = screen()
-                    val rad = m.radius * min(w, hh)
-                    val targetX = (m.x * w + x * rad).coerceIn(0f, w - 1f)
-                    val targetY = (m.y * hh + y * rad).coerceIn(0f, hh - 1f)
-                    val startX = stickLastX
-                    val startY = stickLastY
-                    val path = Path().apply {
-                        moveTo(startX, startY)
-                        lineTo(targetX, targetY)
-                    }
-                    val gesture = GestureDescription.Builder()
-                        .addStroke(GestureDescription.StrokeDescription(path, 0, 80))
-                        .build()
-                    stickDispatching = true
-                    val accepted = dispatchGesture(
-                        gesture,
-                        object : GestureResultCallback() {
-                            override fun onCompleted(gestureDescription: GestureDescription?) {
-                                stickLastX = targetX
-                                stickLastY = targetY
-                                stickDispatching = false
-                                val currentJob = stickJob
-                                val (nextX, nextY) = stickVec()
-                                if (currentJob != null && (nextX != 0f || nextY != 0f)) {
-                                    h.post(currentJob)
-                                } else if (currentJob != null) {
-                                    stickJob = null
-                                    stickLastX = 0f
-                                    stickLastY = 0f
-                                }
-                            }
-
-                            override fun onCancelled(gestureDescription: GestureDescription?) {
-                                stickDispatching = false
-                                if (stickJob === task) stickJob = null
-                                stickLastX = 0f
-                                stickLastY = 0f
-                            }
-                        },
-                        h
-                    )
-                    if (!accepted) {
-                        stickDispatching = false
-                        if (stickJob === task) stickJob = null
-                        stickLastX = 0f
-                        stickLastY = 0f
-                    }
-                }
-            }
-            stickJob = r
-            h.post(r)
-            return
-        }
-        dispatchAnalogFrame()
+        // Continuous analog gestures require continueStroke(), available from Android 8.
+        // Android 7's repeated short gestures are intentionally not supported.
+        if (Build.VERSION.SDK_INT >= 26) dispatchAnalogFrame()
     }
 
     // Serialize both analog axes into one Accessibility gesture. Android cancels
     // an in-flight gesture when dispatchGesture() is called again, so L and R
     // must never dispatch independently while both are active.
     private fun updateLook() {
-        if (Build.VERSION.SDK_INT >= 26) {
-            dispatchAnalogFrame()
-            return
-        }
-        if (rx == 0f && ry == 0f) {
-            lookJob = null
-            return
-        }
-        if (lookJob != null) return
-        val task = object : Runnable {
-            override fun run() {
-                val currentTask = this
-                if (lookJob !== currentTask) return
-                val x = rx
-                val y = ry
-                val m = Bus.mappings.firstOrNull { it.type == MapType.LOOK }
-                if ((x == 0f && y == 0f) || m == null) {
-                    lookJob = null
-                    return
-                }
-                val (w, hh) = screen()
-                val rad = m.radius * min(w, hh) * Store.lookSpeed(this@KeyMapperService)
-                val path = Path().apply {
-                    moveTo(m.x * w, m.y * hh)
-                    lineTo(m.x * w + x * rad, m.y * hh + y * rad)
-                }
-                val gesture = GestureDescription.Builder()
-                    .addStroke(GestureDescription.StrokeDescription(path, 0, 60))
-                    .build()
-                val accepted = dispatchGesture(
-                    gesture,
-                    object : GestureResultCallback() {
-                        override fun onCompleted(gestureDescription: GestureDescription?) {
-                            if (lookJob !== currentTask) return
-                            if (rx != 0f || ry != 0f) h.post(currentTask) else lookJob = null
-                        }
-                        override fun onCancelled(gestureDescription: GestureDescription?) {
-                            if (lookJob === currentTask) lookJob = null
-                        }
-                    }, h
-                )
-                if (!accepted && lookJob === currentTask) lookJob = null
-            }
-        }
-        lookJob = task
-        h.post(task)
+        if (Build.VERSION.SDK_INT >= 26) dispatchAnalogFrame()
     }
 
     private fun dispatchAnalogFrame() {
