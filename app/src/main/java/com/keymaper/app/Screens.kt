@@ -165,8 +165,8 @@ fun NavBar(tab: Int, onTab: (Int) -> Unit, modifier: Modifier) {
         modifier
             .navigationBarsPadding()
             .padding(bottom = 14.dp)
-            .glass(RoundedCornerShape(32.dp))
-            .background(Color(0xFF0E0E0E))
+            .glass(RoundedCornerShape(16.dp))
+            .background(Color(0xFF171D26))
             .padding(6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -177,7 +177,7 @@ fun NavBar(tab: Int, onTab: (Int) -> Unit, modifier: Modifier) {
 
 @Composable
 fun NavItem(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, sel: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(26.dp)
+    val shape = RoundedCornerShape(14.dp)
     Row(
         Modifier
             .clip(shape)
@@ -196,7 +196,7 @@ fun NavItem(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector
 fun PillButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
         modifier
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(SolidColor(Purple))
             .clickable(onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 10.dp),
@@ -233,7 +233,7 @@ fun HomeScreen(tick: Int, goSettings: () -> Unit) {
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .glass(RoundedCornerShape(22.dp))
+                        .glass(RoundedCornerShape(12.dp))
                         .clickable { goSettings() }
                         .padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -288,7 +288,7 @@ fun HomeScreen(tick: Int, goSettings: () -> Unit) {
                     .align(Alignment.BottomEnd)
                     .navigationBarsPadding()
                     .padding(end = 20.dp, bottom = 100.dp)
-                    .clip(RoundedCornerShape(28.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .background(SolidColor(Purple))
                     .clickable { showAdd = true }
                     .padding(horizontal = 20.dp, vertical = 14.dp),
@@ -312,8 +312,8 @@ fun HomeScreen(tick: Int, goSettings: () -> Unit) {
         Dialog(onDismissRequest = { del = null }) {
             Column(
                 Modifier
-                    .glass(RoundedCornerShape(28.dp))
-                    .background(Color(0xFF0E0E0E))
+                    .glass(RoundedCornerShape(16.dp))
+                    .background(Color(0xFF171D26))
                     .padding(22.dp)
             ) {
                 Text("Hapus ${g.name}?", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
@@ -323,7 +323,7 @@ fun HomeScreen(tick: Int, goSettings: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(
                         Modifier
-                            .clip(RoundedCornerShape(22.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .background(Color(0x22FFFFFF))
                             .clickable { del = null }
                             .padding(horizontal = 18.dp, vertical = 10.dp)
@@ -348,7 +348,7 @@ fun GameCard(g: Game, onPlay: () -> Unit, onDelete: () -> Unit) {
     Box(
         Modifier
             .fillMaxWidth()
-            .glass(RoundedCornerShape(26.dp))
+            .glass(RoundedCornerShape(14.dp))
             .clickable(onClick = onPlay)
     ) {
         Column(
@@ -358,16 +358,16 @@ fun GameCard(g: Game, onPlay: () -> Unit, onDelete: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             if (icon != null) {
-                Image(icon, null, Modifier.size(68.dp).clip(RoundedCornerShape(18.dp)), contentScale = ContentScale.Crop)
+                Image(icon, null, Modifier.size(68.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop)
             } else {
-                Box(Modifier.size(68.dp).clip(RoundedCornerShape(18.dp)).background(Color(0x22FFFFFF)))
+                Box(Modifier.size(68.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x22FFFFFF)))
             }
             Spacer(Modifier.height(10.dp))
             Text(g.name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(10.dp))
             Row(
                 Modifier
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(SolidColor(Purple))
                     .padding(horizontal = 16.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -395,8 +395,8 @@ fun AddGameDialog(existing: Set<String>, onDismiss: () -> Unit, onAdd: (AppItem)
             Modifier
                 .fillMaxWidth(0.92f)
                 .fillMaxHeight(0.8f)
-                .glass(RoundedCornerShape(30.dp))
-                .background(Color(0xFF0E0E0E))
+                .glass(RoundedCornerShape(16.dp))
+                .background(Color(0xFF171D26))
                 .padding(18.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -408,7 +408,7 @@ fun AddGameDialog(existing: Set<String>, onDismiss: () -> Unit, onAdd: (AppItem)
                 onValueChange = { q = it },
                 placeholder = { Text("Cari aplikasi", color = Color(0x77FFFFFF)) },
                 singleLine = true,
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(12.dp),
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = Color(0x22FFFFFF),
                     unfocusedContainerColor = Color(0x22FFFFFF),
@@ -430,7 +430,7 @@ fun AddGameDialog(existing: Set<String>, onDismiss: () -> Unit, onAdd: (AppItem)
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .clickable(enabled = !added) { onAdd(a) }
                             .padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -623,7 +623,7 @@ fun CursorRow(title: String, kind: Int, rev: Int, onPick: () -> Unit, onReset: (
         Spacer(Modifier.width(6.dp))
         Box(
             Modifier
-                .clip(RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(Color(0x22FFFFFF))
                 .clickable(onClick = onReset)
                 .padding(horizontal = 14.dp, vertical = 10.dp)
