@@ -465,7 +465,7 @@ class KeyMapperService : AccessibilityService() {
                     return
                 }
                 val (w, hh) = screen()
-                val rad = m.radius * min(w, hh)
+                val rad = m.radius * min(w, hh) * Store.lookSpeed(this@KeyMapperService)
                 val path = Path().apply {
                     moveTo(m.x * w, m.y * hh)
                     lineTo(m.x * w + x * rad, m.y * hh + y * rad)
