@@ -11,6 +11,7 @@ Keymaper adalah aplikasi Android untuk membuat pemetaan kontrol sentuh pada game
 - Memindahkan, mengganti nama, menghapus, dan mengatur posisi kontrol melalui mode edit.
 - Menyimpan konfigurasi mapping secara lokal untuk tiap game dan orientasi layar.
 - Mengatur tampilan penanda kontrol dan info overlay.
+- Mengatur kecepatan kamera analog kanan (Look) dan kecepatan panah gamepad.
 - Mengaktifkan atau menyembunyikan overlay saat bermain.
 
 ## Persyaratan
