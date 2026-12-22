@@ -294,7 +294,7 @@ class KeyMapperService : AccessibilityService() {
         }
         if (!Bus.playing || !Bus.gameFg) return false
         val list = Bus.mappings
-        val cursorDpad = padOn && code in dpadKeys
+        val cursorDpad = padOn && code in dpadKeys && list.none { it.key == code && (it.type == MapType.TAP || it.type == MapType.HOLD) }
         if (cursorDpad) {
             if (isDown) cursorDpadDown.add(code) else cursorDpadDown.remove(code)
         }
@@ -504,8 +504,11 @@ class KeyMapperService : AccessibilityService() {
             if (negative && !wasNegative) binding(negativeCode)
             if (positive && !wasPositive) binding(positiveCode)
         } else {
-            if (negative) down.add(negativeCode) else down.remove(negativeCode)
-            if (positive) down.add(positiveCode) else down.remove(positiveCode)
+            // Hat axes are the usual D-pad signal on many Bluetooth/USB controllers.
+            // Route both press AND release through the same mapping path as key events,
+            // so TAP/HOLD mappings actually dispatch screen gestures.
+            if (negative != wasNegative) handle(negativeCode, negative)
+            if (positive != wasPositive) handle(positiveCode, positive)
         }
         if (horizontal) {
             hatLeft = negative
