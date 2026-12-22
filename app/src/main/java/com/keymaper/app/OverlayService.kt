@@ -18,6 +18,7 @@ import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.hardware.input.InputManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -289,6 +290,25 @@ class OverlayService : Service() {
     private var legendJob: Runnable? = null
     private var icLp: WindowManager.LayoutParams? = null
     private var list = mutableListOf<Mapping>()
+    private val inputDeviceListener = object : InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(deviceId: Int) = updateInputCatcher()
+        override fun onInputDeviceRemoved(deviceId: Int) = updateInputCatcher()
+        override fun onInputDeviceChanged(deviceId: Int) = updateInputCatcher()
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        (getSystemService(Context.INPUT_SERVICE) as InputManager)
+            .registerInputDeviceListener(inputDeviceListener, ui)
+    }
+
+    override fun onDestroy() {
+        (getSystemService(Context.INPUT_SERVICE) as InputManager)
+            .unregisterInputDeviceListener(inputDeviceListener)
+        removeInputCatcher()
+        Bus.catcherFocus = false
+        super.onDestroy()
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -319,6 +339,7 @@ class OverlayService : Service() {
         startFg()
         if (root == null) build()
         Bus.gameFg = true
+        updateInputCatcher()
         reload()
         applyVisibility()
         return START_STICKY
@@ -396,10 +417,10 @@ class OverlayService : Service() {
         }
         wm.addView(mv, layerLp)
 
-        // Do not attach a focusable 1x1 window over the game.
-        // KeyMapperService already receives filtered physical key and joystick events.
-        inputCatcher = null
-        icLp = null
+        // Android 7–13 need a tiny focusable catcher for gamepad key/hat events.
+        // It is attached only while a physical gamepad is connected; Android 14+
+        // relies on AccessibilityService input delivery and never gets this window.
+        updateInputCatcher()
 
         val cl = FrameLayout(this)
         cursorLayer = cl
@@ -419,7 +440,7 @@ class OverlayService : Service() {
             }
         )
         Bus.cursorUi = { kind, x, y, vis -> moveCursor(kind, x, y, vis) }
-        Bus.onFg = { applyVisibility() }
+        Bus.onFg = { applyVisibility(); updateInputCatcher() }
         Bus.refresh = {
             applyCursors()
             layer?.invalidate()
@@ -755,12 +776,62 @@ class OverlayService : Service() {
         ui.postDelayed({ diagTick() }, 300)
     }
 
+    private fun hasConnectedGamepad(): Boolean =
+        InputDevice.getDeviceIds().any { id ->
+            val device = InputDevice.getDevice(id) ?: return@any false
+            if (device.isVirtual) return@any false
+            val sources = device.sources
+            (sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+                (sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK ||
+                (sources and InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD
+        }
+
+    private fun removeInputCatcher() {
+        inputCatcher?.let { view -> runCatching { wm.removeView(view) } }
+        inputCatcher = null
+        icLp = null
+        Bus.catcherFocus = false
+    }
+
+    private fun updateInputCatcher() {
+        if (root == null) return
+        val shouldAttach = Build.VERSION.SDK_INT in 24..33 &&
+            Store.focusInput(this) && Bus.gameFg && hasConnectedGamepad()
+        if (!shouldAttach) {
+            removeInputCatcher()
+            return
+        }
+        if (inputCatcher != null) return
+
+        val catcher = InputCatcher(this)
+        val params = WindowManager.LayoutParams(
+            1, 1, overlayType(),
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 0
+            y = 0
+        }
+        runCatching {
+            wm.addView(catcher, params)
+            inputCatcher = catcher
+            icLp = params
+            catcher.requestFocus()
+        }.onFailure {
+            inputCatcher = null
+            icLp = null
+            Bus.catcherFocus = false
+        }
+    }
+
     private fun applyVisibility() {
         root?.visibility = if (hidden) View.GONE else View.VISIBLE
         val gameVisible = !hidden && Bus.gameFg
         layer?.visibility = if (gameVisible) View.VISIBLE else View.GONE
         cursorLayer?.visibility = if (gameVisible) View.VISIBLE else View.GONE
-        // No input-catcher window: never steal focus from the launched game.
     }
 
     private fun onLayerTap(fx: Float, fy: Float, w: Int, h: Int) {
@@ -791,6 +862,7 @@ class OverlayService : Service() {
             if (Bus.service == null) {
                 Toast.makeText(this, "Aktifkan layanan aksesibilitas di Pengaturan", Toast.LENGTH_LONG).show()
             }
+            Bus.bindStartedAt = android.os.SystemClock.uptimeMillis()
             Bus.bindListener = { code -> finishBind(code) }
             refreshPanel()
             layer?.invalidate()
@@ -808,6 +880,7 @@ class OverlayService : Service() {
         layer?.draft = null
         persist()
         refreshPanel()
+        Toast.makeText(this, "Tombol ${keyLabel(code)} terpasang", Toast.LENGTH_SHORT).show()
     }
 
     private fun applyCursors() {
