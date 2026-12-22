@@ -581,6 +581,50 @@ class OverlayService : Service() {
         p.addView(btn("Tutup") { stopSelf() })
     }
 
+    private fun managePresets() {
+        val saved = Store.presets(this)
+        val choices = mutableListOf("Simpan mapping saat ini sebagai preset")
+        choices.addAll(saved.map { "Pakai: ${it.name}" })
+        choices.addAll(saved.map { "Hapus: ${it.name}" })
+        AlertDialog.Builder(this).setTitle("Preset mapping")
+            .setItems(choices.toTypedArray()) { _, which ->
+                when {
+                    which == 0 -> {
+                        val field = EditText(this).apply {
+                            hint = "Nama preset (mis. FPS)"
+                            setSingleLine(true)
+                        }
+                        AlertDialog.Builder(this).setTitle("Simpan preset").setView(field)
+                            .setNegativeButton("Batal", null)
+                            .setPositiveButton("Simpan") { _, _ ->
+                                val name = field.text.toString().trim()
+                                if (name.isNotEmpty() && list.isNotEmpty()) {
+                                    Store.savePreset(this, name, list.toList())
+                                    Toast.makeText(this, "Preset $name tersimpan", Toast.LENGTH_SHORT).show()
+                                } else Toast.makeText(this, "Isi nama dan buat mapping dulu", Toast.LENGTH_SHORT).show()
+                            }.show()
+                    }
+                    which <= saved.size -> {
+                        val preset = saved[which - 1]
+                        list = Store.applyPreset(this, pkg, land, preset).toMutableList()
+                        Bus.mappings = list.toList()
+                        layer?.items = list.toList()
+                        layer?.invalidate()
+                        refreshPanel()
+                        Toast.makeText(this, "Preset ${preset.name} diterapkan", Toast.LENGTH_SHORT).show()
+                    }
+                    else -> {
+                        val preset = saved[which - saved.size - 1]
+                        AlertDialog.Builder(this).setMessage("Hapus preset ${preset.name}?")
+                            .setNegativeButton("Batal", null)
+                            .setPositiveButton("Hapus") { _, _ ->
+                                Store.deletePreset(this, preset.name)
+                            }.show()
+                    }
+                }
+            }.setNegativeButton("Tutup", null).show()
+    }
+
     private fun startAdd(t: MapType) {
         pendingType = t
         refreshPanel()
