@@ -269,6 +269,9 @@ class OverlayService : Service() {
     private var panel: LinearLayout? = null
     private var cursorLayer: FrameLayout? = null
     private var inputCatcher: InputCatcher? = null
+    // Avoid stealing game focus while the game is still starting/loading.
+    private var catcherReady = false
+    private var catcherReadyJob: Runnable? = null
     private var mouseArrow: ImageView? = null
     private var padArrow: ImageView? = null
     private lateinit var lp: WindowManager.LayoutParams
@@ -305,6 +308,9 @@ class OverlayService : Service() {
     override fun onDestroy() {
         (getSystemService(Context.INPUT_SERVICE) as InputManager)
             .unregisterInputDeviceListener(inputDeviceListener)
+        catcherReadyJob?.let { ui.removeCallbacks(it) }
+        catcherReadyJob = null
+        catcherReady = false
         removeInputCatcher()
         Bus.catcherFocus = false
         super.onDestroy()
@@ -339,7 +345,7 @@ class OverlayService : Service() {
         startFg()
         if (root == null) build()
         Bus.gameFg = true
-        updateInputCatcher()
+        scheduleInputCatcher()
         reload()
         applyVisibility()
         return START_STICKY
@@ -440,7 +446,15 @@ class OverlayService : Service() {
             }
         )
         Bus.cursorUi = { kind, x, y, vis -> moveCursor(kind, x, y, vis) }
-        Bus.onFg = { applyVisibility(); updateInputCatcher() }
+        Bus.onFg = { foreground ->
+            applyVisibility()
+            if (foreground) scheduleInputCatcher() else {
+                catcherReadyJob?.let { ui.removeCallbacks(it) }
+                catcherReadyJob = null
+                catcherReady = false
+                updateInputCatcher()
+            }
+        }
         Bus.refresh = {
             applyCursors()
             layer?.invalidate()
@@ -793,10 +807,26 @@ class OverlayService : Service() {
         Bus.catcherFocus = false
     }
 
+    private fun scheduleInputCatcher() {
+        catcherReadyJob?.let { ui.removeCallbacks(it) }
+        catcherReady = false
+        removeInputCatcher()
+        if (Build.VERSION.SDK_INT !in 24..33 || !Store.focusInput(this) ||
+            !Bus.gameFg || !hasConnectedGamepad()) return
+        // Let the game's first activity/window finish startup before requesting focus.
+        val job = Runnable {
+            catcherReadyJob = null
+            catcherReady = true
+            updateInputCatcher()
+        }
+        catcherReadyJob = job
+        ui.postDelayed(job, 2500L)
+    }
+
     private fun updateInputCatcher() {
         if (root == null) return
         val shouldAttach = Build.VERSION.SDK_INT in 24..33 &&
-            Store.focusInput(this) && Bus.gameFg && hasConnectedGamepad()
+            catcherReady && Store.focusInput(this) && Bus.gameFg && hasConnectedGamepad()
         if (!shouldAttach) {
             removeInputCatcher()
             return
