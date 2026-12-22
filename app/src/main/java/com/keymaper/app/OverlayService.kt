@@ -318,7 +318,9 @@ class OverlayService : Service() {
         }
         startFg()
         if (root == null) build()
+        Bus.gameFg = true
         reload()
+        applyVisibility()
         return START_STICKY
     }
 
@@ -394,18 +396,10 @@ class OverlayService : Service() {
         }
         wm.addView(mv, layerLp)
 
-        if (Store.focusInput(this)) {
-            val ic = InputCatcher(this)
-            inputCatcher = ic
-            val ilp = WindowManager.LayoutParams(
-                1, 1, type,
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM,
-                PixelFormat.TRANSLUCENT
-            ).apply { gravity = Gravity.TOP or Gravity.START }
-            icLp = ilp
-            wm.addView(ic, ilp)
-            ic.requestFocus()
-        }
+        // Do not attach a focusable 1x1 window over the game.
+        // KeyMapperService already receives filtered physical key and joystick events.
+        inputCatcher = null
+        icLp = null
 
         val cl = FrameLayout(this)
         cursorLayer = cl
@@ -766,14 +760,7 @@ class OverlayService : Service() {
         val gameVisible = !hidden && Bus.gameFg
         layer?.visibility = if (gameVisible) View.VISIBLE else View.GONE
         cursorLayer?.visibility = if (gameVisible) View.VISIBLE else View.GONE
-        val ic = inputCatcher
-        val lp2 = icLp
-        if (ic != null && lp2 != null) {
-            val base = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
-            lp2.flags = if (Bus.gameFg) base else base or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-            runCatching { wm.updateViewLayout(ic, lp2) }
-            if (Bus.gameFg) ic.requestFocus()
-        }
+        // No input-catcher window: never steal focus from the launched game.
     }
 
     private fun onLayerTap(fx: Float, fy: Float, w: Int, h: Int) {
