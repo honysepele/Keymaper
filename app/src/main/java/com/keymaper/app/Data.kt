@@ -98,10 +98,15 @@ object Store {
         }
 
     fun presets(c: Context): List<MappingPreset> {
-        val a = JSONArray(p(c).getString("mapping_presets", "[]"))
-        return (0 until a.length()).map { i ->
-            val o = a.getJSONObject(i)
-            MappingPreset(o.getString("name"), decodeMappings(o.getJSONArray("items")))
+        val raw = p(c).getString("mapping_presets", "[]") ?: "[]"
+        val a = runCatching { JSONArray(raw) }.getOrElse { return emptyList() }
+        return (0 until a.length()).mapNotNull { i ->
+            runCatching {
+                val o = a.getJSONObject(i)
+                val name = o.getString("name").trim()
+                if (name.isEmpty()) return@runCatching null
+                MappingPreset(name, decodeMappings(o.getJSONArray("items")))
+            }.getOrNull()
         }
     }
 
