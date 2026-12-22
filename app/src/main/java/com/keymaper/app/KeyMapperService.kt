@@ -57,6 +57,8 @@ class KeyMapperService : AccessibilityService() {
     private var tDown = 0L
     private var hatUp = false
     private var hatDn = false
+    private var hatLeft = false
+    private var hatRight = false
     private var bindAxisX = 0
     private var bindAxisY = 0
     private val dp = HashSet<Int>()
@@ -394,8 +396,8 @@ class KeyMapperService : AccessibilityService() {
         val positive = v > 0.5f
         val negativeCode = if (horizontal) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_UP
         val positiveCode = if (horizontal) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_DOWN
-        val wasNegative = if (horizontal) bindAxisX < 0 else hatUp
-        val wasPositive = if (horizontal) bindAxisX > 0 else hatDn
+        val wasNegative = if (horizontal) hatLeft else hatUp
+        val wasPositive = if (horizontal) hatRight else hatDn
         val binding = Bus.bindListener
         if (binding != null) {
             if (negative && !wasNegative) binding(negativeCode)
@@ -404,8 +406,10 @@ class KeyMapperService : AccessibilityService() {
             if (negative) dp.add(negativeCode) else dp.remove(negativeCode)
             if (positive) dp.add(positiveCode) else dp.remove(positiveCode)
         }
-        if (horizontal) bindAxisX = when { negative -> -1; positive -> 1; else -> 0 }
-        else {
+        if (horizontal) {
+            hatLeft = negative
+            hatRight = positive
+        } else {
             hatUp = negative
             hatDn = positive
         }
@@ -426,6 +430,8 @@ class KeyMapperService : AccessibilityService() {
         Bus.dbgRy = ry
         Bus.dbgHx = hx
         Bus.dbgHy = hy
+        hat(hy)
+        hat(hx, true)
         if (Bus.bindListener != null) {
             val bx = when { ax < -0.55f -> -1; ax > 0.55f -> 1; else -> 0 }
             val by = when { ay < -0.55f -> -1; ay > 0.55f -> 1; else -> 0 }
@@ -442,8 +448,6 @@ class KeyMapperService : AccessibilityService() {
         } else {
             bindAxisX = 0
             bindAxisY = 0
-            hat(hy)
-            hat(hx, true)
         }
         if (Bus.mappings.any { it.type == MapType.STICK }) updateStick()
         updateLook()
