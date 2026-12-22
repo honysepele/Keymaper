@@ -15,10 +15,12 @@ Keymaper adalah aplikasi Android untuk membuat pemetaan kontrol sentuh pada game
 
 ## Persyaratan
 
-- Android 8.0 (API 26) atau lebih baru.
+- Android 7.0 (API 24) atau lebih baru.
 - Izin **Tampil di atas aplikasi lain** untuk overlay.
 - Layanan **Aksesibilitas Keymaper** untuk menerima dan memproses input sesuai implementasi aplikasi.
 - Perangkat input eksternal seperti keyboard, mouse, atau gamepad untuk menggunakan pemetaan tombol.
+
+Pada Android 7–13, jendela penangkap fokus untuk input analog dan D-pad hanya aktif ketika gamepad fisik terhubung dan opsi **Input analog dan D-pad** di Pengaturan aktif. Android 14 ke atas tidak menggunakan jendela tersebut. Jika game kehilangan fokus atau macet, matikan opsi itu; analog dan D-pad pada Android 7–13 tidak akan terbaca.
 
 Sebagian fungsi bergantung pada versi Android, perangkat, game, dan dukungan input yang tersedia. Aktifkan izin hanya setelah memahami fungsi yang diminta aplikasi.
 
