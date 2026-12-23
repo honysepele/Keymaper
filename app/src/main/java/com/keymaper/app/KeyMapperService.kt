@@ -56,6 +56,9 @@ class KeyMapperService : AccessibilityService() {
     private var stickDispatching = false
     private var stickLastX = 0f
     private var stickLastY = 0f
+    private var lookStroke: GestureDescription.StrokeDescription? = null
+    private var lookLastX = 0f
+    private var lookLastY = 0f
     private var lookJob: Runnable? = null
     private var cursorJob: Runnable? = null
     private var padOn = false
@@ -129,6 +132,9 @@ class KeyMapperService : AccessibilityService() {
             stickDispatching = false
             stickLastX = 0f
             stickLastY = 0f
+            lookStroke = null
+            lookLastX = 0f
+            lookLastY = 0f
             lookJob?.let { h.removeCallbacks(it) }
             lookJob = null
             cursorJob?.let { h.removeCallbacks(it) }
@@ -162,6 +168,9 @@ class KeyMapperService : AccessibilityService() {
         stickDispatching = false
         stickLastX = 0f
         stickLastY = 0f
+        lookStroke = null
+        lookLastX = 0f
+        lookLastY = 0f
         lookJob = null
         cursorJob = null
         if (padOn) Bus.cursorUi?.invoke(1, cx, cy, false)
@@ -400,30 +409,34 @@ class KeyMapperService : AccessibilityService() {
         val stickMapping = Bus.mappings.firstOrNull { it.type == MapType.STICK }
         val lookMapping = Bus.mappings.firstOrNull { it.type == MapType.LOOK }
         val (vx, vy) = stickVec()
-        val stickActive = vx != 0f || vy != 0f
+        val stickActive = (vx != 0f || vy != 0f) && stickMapping != null
         val lookActive = (rx != 0f || ry != 0f) && lookMapping != null
-        val previous = stickStroke
-        val finishing = !stickActive && previous != null
-        if (!stickActive && !lookActive && !finishing) return
+        val previousStick = stickStroke
+        val previousLook = lookStroke
+        val finishStick = !stickActive && previousStick != null
+        val finishLook = !lookActive && previousLook != null
+        if (!stickActive && !lookActive && !finishStick && !finishLook) return
+
         val builder = GestureDescription.Builder()
         var nextStick: GestureDescription.StrokeDescription? = null
+        var nextLook: GestureDescription.StrokeDescription? = null
         val (w, hh) = screen()
 
-        if ((stickActive || finishing) && stickMapping != null) {
+        if ((stickActive || finishStick) && stickMapping != null) {
             val rad = stickMapping.radius * min(w, hh)
             val baseX = stickMapping.x * w
             val baseY = stickMapping.y * hh
             val targetX = baseX + vx * rad
             val targetY = baseY + vy * rad
             val path = Path().apply {
-                if (previous == null) {
+                if (previousStick == null) {
                     moveTo(baseX, baseY)
                     lineTo(targetX, targetY)
                     stickLastX = targetX
                     stickLastY = targetY
                 } else {
                     moveTo(stickLastX, stickLastY)
-                    if (finishing) lineTo(stickLastX + 0.1f, stickLastY)
+                    if (finishStick) lineTo(stickLastX + 0.1f, stickLastY)
                     else {
                         lineTo(targetX, targetY)
                         stickLastX = targetX
@@ -431,22 +444,38 @@ class KeyMapperService : AccessibilityService() {
                     }
                 }
             }
-            nextStick = if (previous == null)
-                GestureDescription.StrokeDescription(path, 0, 24, true)
-            else previous.continueStroke(path, 0, 24, !finishing)
+            nextStick = if (previousStick == null)
+                GestureDescription.StrokeDescription(path, 0, 32, true)
+            else previousStick.continueStroke(path, 0, 32, !finishStick)
             builder.addStroke(nextStick)
         }
 
-        if (lookActive && lookMapping != null) {
+        if ((lookActive || finishLook) && lookMapping != null) {
             val rad = lookMapping.radius * min(w, hh) * Store.lookSpeed(this)
+            val baseX = lookMapping.x * w
+            val baseY = lookMapping.y * hh
+            val targetX = (baseX + rx * rad).coerceIn(0f, w.toFloat())
+            val targetY = (baseY + ry * rad).coerceIn(0f, hh.toFloat())
             val path = Path().apply {
-                moveTo(lookMapping.x * w, lookMapping.y * hh)
-                lineTo(
-                    (lookMapping.x * w + rx * rad).coerceIn(0f, w.toFloat()),
-                    (lookMapping.y * hh + ry * rad).coerceIn(0f, hh.toFloat())
-                )
+                if (previousLook == null) {
+                    moveTo(baseX, baseY)
+                    lineTo(targetX, targetY)
+                    lookLastX = targetX
+                    lookLastY = targetY
+                } else {
+                    moveTo(lookLastX, lookLastY)
+                    if (finishLook) lineTo(lookLastX + 0.1f, lookLastY)
+                    else {
+                        lineTo(targetX, targetY)
+                        lookLastX = targetX
+                        lookLastY = targetY
+                    }
+                }
             }
-            builder.addStroke(GestureDescription.StrokeDescription(path, 0, 60))
+            nextLook = if (previousLook == null)
+                GestureDescription.StrokeDescription(path, 0, 32, true)
+            else previousLook.continueStroke(path, 0, 32, !finishLook)
+            builder.addStroke(nextLook)
         }
 
         stickDispatching = true
@@ -454,22 +483,38 @@ class KeyMapperService : AccessibilityService() {
             builder.build(),
             object : GestureResultCallback() {
                 override fun onCompleted(gestureDescription: GestureDescription?) {
-                    stickStroke = if (finishing) null else nextStick
+                    stickStroke = if (finishStick) null else nextStick
+                    lookStroke = if (finishLook) null else nextLook
                     stickDispatching = false
-                    if (finishing) {
+                    if (finishStick) {
                         stickLastX = 0f
                         stickLastY = 0f
                     }
-                    if (stickVec().let { it.first != 0f || it.second != 0f } || rx != 0f || ry != 0f) {
-                        h.post { dispatchAnalogFrame() }
+                    if (finishLook) {
+                        lookLastX = 0f
+                        lookLastY = 0f
                     }
+                    // Re-check after every in-flight frame. In particular, a neutral
+                    // event received while dispatching must enqueue the release frame;
+                    // otherwise the game's virtual stick remains pressed indefinitely.
+                    val (currentX, currentY) = stickVec()
+                    val needStickFrame = (currentX != 0f || currentY != 0f) ||
+                        (stickStroke != null && stickMapping != null)
+                    val needLookFrame = (rx != 0f || ry != 0f) ||
+                        (lookStroke != null && lookMapping != null)
+                    if (needStickFrame || needLookFrame) h.post { dispatchAnalogFrame() }
                 }
+
                 override fun onCancelled(gestureDescription: GestureDescription?) {
                     stickStroke = null
+                    lookStroke = null
                     stickDispatching = false
                     stickLastX = 0f
                     stickLastY = 0f
-                    if (stickVec().let { it.first != 0f || it.second != 0f } || rx != 0f || ry != 0f) {
+                    lookLastX = 0f
+                    lookLastY = 0f
+                    val (currentX, currentY) = stickVec()
+                    if (currentX != 0f || currentY != 0f || rx != 0f || ry != 0f) {
                         h.post { dispatchAnalogFrame() }
                     }
                 }
@@ -477,11 +522,15 @@ class KeyMapperService : AccessibilityService() {
         )
         if (!accepted) {
             stickStroke = null
+            lookStroke = null
             stickDispatching = false
             stickLastX = 0f
             stickLastY = 0f
-        } else if (previous == null && nextStick != null) {
-            stickStroke = nextStick
+            lookLastX = 0f
+            lookLastY = 0f
+        } else {
+            if (previousStick == null && nextStick != null) stickStroke = nextStick
+            if (previousLook == null && nextLook != null) lookStroke = nextLook
         }
     }
 
