@@ -445,8 +445,8 @@ class KeyMapperService : AccessibilityService() {
                 }
             }
             nextStick = if (previousStick == null)
-                GestureDescription.StrokeDescription(path, 0, 32, true)
-            else previousStick.continueStroke(path, 0, 32, !finishStick)
+                GestureDescription.StrokeDescription(path, 0, 16, true)
+            else previousStick.continueStroke(path, 0, 16, !finishStick)
             builder.addStroke(nextStick)
         }
 
@@ -473,8 +473,8 @@ class KeyMapperService : AccessibilityService() {
                 }
             }
             nextLook = if (previousLook == null)
-                GestureDescription.StrokeDescription(path, 0, 32, true)
-            else previousLook.continueStroke(path, 0, 32, !finishLook)
+                GestureDescription.StrokeDescription(path, 0, 16, true)
+            else previousLook.continueStroke(path, 0, 16, !finishLook)
             builder.addStroke(nextLook)
         }
 
