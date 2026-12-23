@@ -692,6 +692,7 @@ class OverlayService : Service() {
         }
         val choices = mutableListOf("＋ Simpan mapping saat ini sebagai preset")
         choices.addAll(saved.map { "Terapkan: ${it.name}" })
+        choices.addAll(saved.map { "Ekspor: ${it.name}" })
         choices.addAll(saved.map { "Hapus: ${it.name}" })
         showServiceDialog(AlertDialog.Builder(this).setTitle("Preset mapping")
             .setItems(choices.toTypedArray()) { _, which ->
@@ -733,8 +734,17 @@ class OverlayService : Service() {
                             }
                             .onFailure { Toast.makeText(this, "Gagal menerapkan preset: ${it.message}", Toast.LENGTH_LONG).show() }
                     }
-                    else -> {
+                    which <= saved.size * 2 -> {
                         val preset = saved.getOrNull(which - saved.size - 1) ?: return@setItems
+                        val share = Intent(Intent.ACTION_SEND).apply {
+                            type = "application/json"
+                            putExtra(Intent.EXTRA_SUBJECT, "Preset Keymaper - ${preset.name}")
+                            putExtra(Intent.EXTRA_TEXT, Store.exportPreset(preset))
+                        }
+                        startActivity(Intent.createChooser(share, "Ekspor preset ${preset.name}").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                    else -> {
+                        val preset = saved.getOrNull(which - saved.size * 2 - 1) ?: return@setItems
                         showServiceDialog(AlertDialog.Builder(this).setMessage("Hapus preset ${preset.name}?")
                             .setNegativeButton("Batal", null)
                             .setPositiveButton("Hapus") { _, _ ->
